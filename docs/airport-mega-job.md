@@ -33,7 +33,21 @@ Everything lands under `s3://ecom-737334244495-dev-lake/gold/airports/<table>/fl
 | `gold_airport_weather_impact` | one flight | the flight plus the origin weather report for the departure hour. Weather is small, so Spark broadcasts it to every worker |
 | `gold_airport_fuel_by_route` | one origin, destination, and date | the latest fuel figure for each flight, summed |
 | `gold_airport_daily_ops` | one airport on one date | departures, arrivals of flights that were not cancelled, cancellations, average departure delay |
-| `gold_airport_od_matrix` | one origin-destination pair on one date | flight count, passenger count, and how many of those passengers boarded and were not a no-show |
+| `gold_airport_od_matrix` | one origin-destination pair on one date | flight count, passenger count, and a count of passengers who boarded and were not a no-show |
+
+Every table is partitioned by `flight_date` (string, `yyyy-MM-dd`). That column is not inside the Parquet file. Athena still shows it. The columns below are the ones stored in the file. Types are the Glue types, which match the Parquet types: `int` is a 32-bit integer, `bigint` is a 64-bit integer, `double` is a decimal-ish floating number, `boolean` is true or false, `string` is text.
+
+`gold_airport_flight_facts`: `flight_id`, `flight_number`, `airline_iata`, `tail_number`, `aircraft_type`, `origin_iata`, `destination_iata`, `scheduled_departure_at`, `scheduled_arrival_at`, `actual_departure_at`, `actual_arrival_at`, `delay_minutes` (int), `delay_reason`, `status`, `cancelled` (boolean), `rerouted` (boolean), `diverted` (boolean).
+
+`gold_airport_pax_journeys`: `passenger_id`, `passenger_name`, `flight_id`, `airline_iata`, `airline_name`, `origin_iata`, `origin_city`, `destination_iata`, `destination_city`, `aircraft_type`, `aircraft_type_name`, `tail_number`, `seats` (int), `checked_in` (boolean), `bag_dropped` (boolean), `boarded` (boolean), `no_show` (boolean), `bags` (int), `seat`. Here `boarded` is true or false for that one passenger.
+
+`gold_airport_weather_impact`: `flight_id`, `origin_iata`, `destination_iata`, `scheduled_departure_at`, `delay_minutes` (int), `status`, `flight_category`, `precip`, `wind_speed_kt` (int), `airport_closed` (boolean), `delayed` (boolean).
+
+`gold_airport_fuel_by_route`: `origin_iata`, `destination_iata`, `flights` (bigint), `planned_fuel_kg` (double), `uplift_kg` (double).
+
+`gold_airport_daily_ops`: `airport_iata`, `departures` (bigint), `arrivals` (bigint), `cancellations` (bigint), `avg_departure_delay_minutes` (double).
+
+`gold_airport_od_matrix`: `origin_iata`, `destination_iata`, `flights` (bigint), `passengers` (bigint), `boarded` (bigint). Here `boarded` is how many passengers boarded, not a true/false flag.
 
 A second run of the same dates replaces those `flight_date` folders and leaves every other date alone. That is dynamic partition overwrite. The job does not delete a date you did not ask it to rebuild.
 
@@ -118,6 +132,16 @@ LIMIT 5;
 ```
 
 Atlanta should be at the top, near 1,500 departures.
+
+Busiest origin-destination pairs that day. `boarded` on this table is a count:
+
+```sql
+SELECT origin_iata, destination_iata, flights, passengers, boarded
+FROM gold_airport_od_matrix
+WHERE flight_date = '2026-04-01'
+ORDER BY boarded DESC
+LIMIT 5;
+```
 
 Weather on delayed flights:
 

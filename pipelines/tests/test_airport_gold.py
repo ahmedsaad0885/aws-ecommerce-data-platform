@@ -341,6 +341,38 @@ def test_spark_plan_matches_the_python_rules_on_the_sample():
             dates=dates,
             skew_mode="aqe",
         )
+        hive = {
+            "string": "string",
+            "int": "int",
+            "bigint": "bigint",
+            "long": "bigint",
+            "double": "double",
+            "float": "float",
+            "boolean": "boolean",
+            "date": "date",
+            "timestamp": "timestamp",
+        }
+        catalog = json.loads(
+            (ROOT / "infra" / "modules" / "analytics" / "airport_gold_tables.json").read_text(encoding="utf-8")
+        )
+        catalog_names = {
+            "flight_facts": "gold_airport_flight_facts",
+            "pax_journeys": "gold_airport_pax_journeys",
+            "weather_impact": "gold_airport_weather_impact",
+            "fuel_by_route": "gold_airport_fuel_by_route",
+            "airport_daily_ops": "gold_airport_daily_ops",
+            "od_matrix": "gold_airport_od_matrix",
+        }
+        for short, table_name in catalog_names.items():
+            spark_types = {
+                field.name: hive[field.dataType.simpleString()]
+                for field in built[short].schema.fields
+            }
+            catalog_types = {
+                column["name"]: column["type"] for column in catalog[table_name]["columns"]
+            }
+            catalog_types["flight_date"] = catalog[table_name]["partition_keys"][0]["type"]
+            assert spark_types == catalog_types
         for name in gold.TABLES:
             assert built[name].count() == len(expected[name])
         spark_ids = {row.flight_id for row in built["flight_facts"].select("flight_id").collect()}
