@@ -39,6 +39,7 @@ locals {
   catalog_tables = merge(
     jsondecode(file("${path.module}/tables.json")),
     jsondecode(file("${path.module}/airport_tables.json")),
+    jsondecode(file("${path.module}/airport_gold_tables.json")),
   )
   query_descriptions = jsondecode(file("${path.module}/queries.json"))
   named_queries = {

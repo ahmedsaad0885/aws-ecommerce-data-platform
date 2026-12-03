@@ -109,7 +109,33 @@ AIRPORT_ADDRESSES = {
     f'module.analytics[0].aws_glue_catalog_table.this["{name}"]' for name in AIRPORT_TABLES
 }
 AIRPORT_ADDRESSES.add("module.analytics[0].aws_athena_workgroup.airports")
+GOLD_AIRPORT_TABLES = (
+    "gold_airport_flight_facts",
+    "gold_airport_pax_journeys",
+    "gold_airport_weather_impact",
+    "gold_airport_fuel_by_route",
+    "gold_airport_daily_ops",
+    "gold_airport_od_matrix",
+)
+GOLD_AIRPORT_ADDRESSES = {
+    f'module.analytics[0].aws_glue_catalog_table.this["{name}"]' for name in GOLD_AIRPORT_TABLES
+}
+AIRPORT_GLUE_PREFIX = "module.glue_airports[0]."
+AIRPORT_GLUE_MANAGED = {
+    f"{AIRPORT_GLUE_PREFIX}aws_iam_role.job": "aws_iam_role",
+    f"{AIRPORT_GLUE_PREFIX}aws_iam_role_policy.job": "aws_iam_role_policy",
+    f"{AIRPORT_GLUE_PREFIX}aws_glue_job.airports": "aws_glue_job",
+    f"{AIRPORT_GLUE_PREFIX}aws_s3_object.script": "aws_s3_object",
+    f"{AIRPORT_GLUE_PREFIX}aws_s3_object.library": "aws_s3_object",
+}
+AIRPORT_GLUE_DATA = {
+    f"{AIRPORT_GLUE_PREFIX}data.aws_iam_policy_document.trust": "aws_iam_policy_document",
+    f"{AIRPORT_GLUE_PREFIX}data.aws_iam_policy_document.job": "aws_iam_policy_document",
+    f"{AIRPORT_GLUE_PREFIX}data.aws_caller_identity.current": "aws_caller_identity",
+    f"{AIRPORT_GLUE_PREFIX}data.archive_file.library": "archive_file",
+}
 _AIRPORT_ACTIONS = (["create"], ["update"], ["no-op"])
+_AIRPORT_GLUE_ACTIONS = (["create"], ["update"], ["no-op"], ["read"])
 _UNCHANGED_ACTIONS = (["no-op"], ["read"])
 
 
@@ -121,6 +147,7 @@ def violations(
     require_analytics: bool = False,
     require_glue_job: bool = False,
     require_airports: bool = False,
+    require_airports_glue: bool = False,
     raw: str = "",
 ) -> list[str]:
     changes = plan.get("resource_changes")
@@ -155,6 +182,17 @@ def violations(
             continue
         if address.startswith("module.glue_jobs"):
             found.append(f"{address} is outside the gold-orders Glue job ({mode} {resource_type})")
+            continue
+        if address in AIRPORT_GLUE_MANAGED:
+            if mode != "managed" or resource_type != AIRPORT_GLUE_MANAGED[address]:
+                found.append(f"{address} ({mode} {resource_type})")
+            continue
+        if address in AIRPORT_GLUE_DATA:
+            if mode != "data" or resource_type != AIRPORT_GLUE_DATA[address]:
+                found.append(f"{address} ({mode} {resource_type})")
+            continue
+        if address.startswith("module.glue_airports"):
+            found.append(f"{address} is outside the airport Glue job ({mode} {resource_type})")
             continue
         if resource_type in FORBIDDEN_TYPES or (
             isinstance(resource_type, str) and resource_type.startswith("aws_iam_")
@@ -191,6 +229,8 @@ def violations(
                 found.append(f"plan is missing {address}")
     if require_airports:
         found.extend(_airport_violations(changes))
+    if require_airports_glue:
+        found.extend(_airport_glue_violations(changes))
     if expect_bucket and expect_bucket not in raw:
         found.append(f"plan does not mention bucket {expect_bucket}")
     return found
@@ -212,6 +252,10 @@ def _airport_violations(changes: list) -> list[str]:
             if actions not in _AIRPORT_ACTIONS:
                 found.append(f"{address} actions {actions} are outside the airport apply")
             continue
+        if address in GOLD_AIRPORT_ADDRESSES or address in AIRPORT_GLUE_MANAGED or address in AIRPORT_GLUE_DATA:
+            if actions not in _AIRPORT_GLUE_ACTIONS:
+                found.append(f"{address} actions {actions} are outside the airport apply")
+            continue
         if address == LAKE_LIFECYCLE:
             if actions not in (["update"], ["no-op"]):
                 found.append(f"{address} actions {actions} are outside the airport apply")
@@ -221,6 +265,31 @@ def _airport_violations(changes: list) -> list[str]:
     if LAKE_LIFECYCLE not in addresses:
         found.append(f"plan is missing {LAKE_LIFECYCLE}")
     for address in sorted(AIRPORT_ADDRESSES):
+        if address not in addresses:
+            found.append(f"plan is missing {address}")
+    return found
+
+
+def _airport_glue_violations(changes: list) -> list[str]:
+    """The airport Glue apply may add its job, role, and gold tables."""
+    found = []
+    addresses = []
+    allowed = set(AIRPORT_GLUE_MANAGED) | set(AIRPORT_GLUE_DATA) | set(GOLD_AIRPORT_ADDRESSES)
+    for change in changes:
+        if not isinstance(change, dict):
+            continue
+        address = str(change.get("address", ""))
+        addresses.append(address)
+        actions = (change.get("change") or {}).get("actions")
+        if not isinstance(actions, list):
+            actions = []
+        if address in allowed:
+            if actions not in _AIRPORT_GLUE_ACTIONS:
+                found.append(f"{address} actions {actions} are outside the airport Glue apply")
+            continue
+        if actions not in _UNCHANGED_ACTIONS:
+            found.append(f"{address} actions {actions} are outside the airport Glue apply")
+    for address in sorted(set(AIRPORT_GLUE_MANAGED) | set(GOLD_AIRPORT_ADDRESSES)):
         if address not in addresses:
             found.append(f"plan is missing {address}")
     return found
@@ -519,6 +588,50 @@ def self_test() -> list[str]:
         {"resource_changes": []}, require_airports=True, raw=bucket
     )):
         errors.append("require-airports did not notice a missing passenger table")
+
+    glue_plan = {
+        "resource_changes": [
+            _change("module.data_lake[0].aws_s3_bucket.lake", "managed", "aws_s3_bucket", ["no-op"]),
+            _change(f"{GLUE_PREFIX}aws_iam_role.job", "managed", "aws_iam_role", ["no-op"]),
+        ]
+        + [
+            _change(address, "managed", resource_type, ["create"])
+            for address, resource_type in AIRPORT_GLUE_MANAGED.items()
+        ]
+        + [
+            _change(address, "data", resource_type, ["read"])
+            for address, resource_type in AIRPORT_GLUE_DATA.items()
+        ]
+        + [
+            _change(address, "managed", "aws_glue_catalog_table", ["create"])
+            for address in GOLD_AIRPORT_ADDRESSES
+        ]
+    }
+    if violations(glue_plan, require_airports_glue=True, raw=bucket):
+        errors.append(
+            "airport glue plan was rejected: "
+            + "; ".join(violations(glue_plan, require_airports_glue=True, raw=bucket))
+        )
+    if not violations(
+        {
+            "resource_changes": [
+                _change(
+                    'module.analytics[0].aws_glue_catalog_table.this["gold_orders"]',
+                    "managed",
+                    "aws_glue_catalog_table",
+                    ["update"],
+                )
+            ]
+        },
+        require_airports_glue=True,
+        raw=bucket,
+    ):
+        errors.append("airport glue apply allowed a gold_orders update")
+    if not any(
+        "aws_glue_job.airports" in item
+        for item in violations({"resource_changes": []}, require_airports_glue=True, raw=bucket)
+    ):
+        errors.append("require-airports-glue did not notice a missing airport job")
     return errors
 
 
@@ -538,6 +651,7 @@ def main(argv: list[str]) -> int:
     require_analytics = False
     require_glue_job = False
     require_airports = False
+    require_airports_glue = False
     args: list[str] = []
     i = 0
     while i < len(argv):
@@ -555,6 +669,8 @@ def main(argv: list[str]) -> int:
             require_glue_job = True
         elif argv[i] == "--require-airports":
             require_airports = True
+        elif argv[i] == "--require-airports-glue":
+            require_airports_glue = True
         else:
             args.append(argv[i])
         i += 1
@@ -562,7 +678,7 @@ def main(argv: list[str]) -> int:
         print(
             "usage: check_dev_plan.py PLAN.json [--expect-bucket NAME] "
             "[--require-lake-noop] [--require-analytics] [--require-glue-job] "
-            "[--require-airports] | --self-test",
+            "[--require-airports] [--require-airports-glue] | --self-test",
             file=sys.stderr,
         )
         return 2
@@ -580,14 +696,15 @@ def main(argv: list[str]) -> int:
         require_analytics=require_analytics,
         require_glue_job=require_glue_job,
         require_airports=require_airports,
+        require_airports_glue=require_airports_glue,
         raw=raw,
     )
     if found:
-        print("Plan is not limited to the dev lake, Glue catalog, Athena, and the one gold-orders job:")
+        print("Plan is outside the dev guard:")
         for item in found:
             print(f"  {item}")
         return 1
-    print("Plan is limited to the dev lake, Glue catalog, Athena, and the one gold-orders job.")
+    print("Plan matches the dev guard.")
     return 0
 
 

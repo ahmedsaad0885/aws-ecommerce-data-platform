@@ -70,6 +70,28 @@ variable "airport_bytes_scanned_cutoff_per_query" {
   }
 }
 
+variable "enable_airport_glue_job" {
+  description = "Create the airports mega Glue job and its own IAM role. Defaults on. The committed dev tfvars turns this on with the other Glue job. Does not create a crawler."
+  type        = bool
+  default     = true
+
+  validation {
+    condition     = !var.enable_airport_glue_job || (var.enable_data_lake && var.enable_analytics && var.enable_glue_jobs)
+    error_message = "enable_airport_glue_job requires enable_data_lake, enable_analytics, and enable_glue_jobs."
+  }
+}
+
+variable "airport_glue_workers" {
+  description = "G.1X workers for the airports Glue job, including the driver. 5 is the first 1-day test. Set this to 10 and apply again before the 60-day run. Minimum is 2."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.airport_glue_workers >= 2 && var.airport_glue_workers <= 20
+    error_message = "airport_glue_workers must be from 2 to 20."
+  }
+}
+
 variable "enable_relational" {
   description = "Create the PostgreSQL instance. Defaults on so example tfvars stay a full-stack plan. The committed dev tfvars turns this off."
   type        = bool

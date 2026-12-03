@@ -40,6 +40,17 @@ module "glue_jobs" {
   glue_database_name = var.enable_analytics ? module.analytics[0].database_name : "disabled"
 }
 
+module "glue_airports" {
+  count  = var.enable_airport_glue_job ? 1 : 0
+  source = "./modules/glue-airports"
+
+  name               = local.name
+  aws_region         = var.aws_region
+  lake_bucket_name   = var.enable_data_lake ? module.data_lake[0].bucket_name : "lake-disabled"
+  glue_database_name = var.enable_analytics ? module.analytics[0].database_name : "disabled"
+  number_of_workers  = var.airport_glue_workers
+}
+
 module "relational" {
   count  = var.enable_relational ? 1 : 0
   source = "./modules/relational"

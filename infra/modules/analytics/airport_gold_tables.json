@@ -1,0 +1,444 @@
+{
+  "gold_airport_flight_facts": {
+    "description": "One row per flight. Status, delay, and destination come from the latest event. Snappy Parquet under gold/airports/flight_facts/flight_date=YYYY-MM-DD/.",
+    "format": "parquet",
+    "prefix": "gold/airports/flight_facts/",
+    "projection": {
+      "column": "flight_date",
+      "format": "yyyy-MM-dd",
+      "range": "2026-04-01,2026-05-30",
+      "interval": "1",
+      "interval_unit": "DAYS",
+      "template_suffix": "flight_date=${flight_date}/"
+    },
+    "partition_keys": [
+      {
+        "name": "flight_date",
+        "type": "string",
+        "comment": "UTC date of scheduled departure, yyyy-MM-dd. The directory is flight_date=YYYY-MM-DD."
+      }
+    ],
+    "columns": [
+      {
+        "name": "flight_id",
+        "type": "string",
+        "comment": "Flight id. One gold flight row per id."
+      },
+      {
+        "name": "flight_number",
+        "type": "string",
+        "comment": "Public flight number."
+      },
+      {
+        "name": "airline_iata",
+        "type": "string",
+        "comment": "Airline IATA code."
+      },
+      {
+        "name": "tail_number",
+        "type": "string",
+        "comment": "Synthetic tail number."
+      },
+      {
+        "name": "aircraft_type",
+        "type": "string",
+        "comment": "Aircraft type ICAO code."
+      },
+      {
+        "name": "origin_iata",
+        "type": "string",
+        "comment": "Origin airport IATA code."
+      },
+      {
+        "name": "destination_iata",
+        "type": "string",
+        "comment": "Destination after the latest event, so a reroute shows the new airport."
+      },
+      {
+        "name": "scheduled_departure_at",
+        "type": "string",
+        "comment": "Scheduled departure, ISO-8601 UTC text."
+      },
+      {
+        "name": "scheduled_arrival_at",
+        "type": "string",
+        "comment": "Scheduled arrival, ISO-8601 UTC text."
+      },
+      {
+        "name": "actual_departure_at",
+        "type": "string",
+        "comment": "Occurred-at of FlightDeparted, or null if the flight did not depart."
+      },
+      {
+        "name": "actual_arrival_at",
+        "type": "string",
+        "comment": "Occurred-at of FlightArrived, or null if the flight did not arrive."
+      },
+      {
+        "name": "delay_minutes",
+        "type": "int",
+        "comment": "Off-block delay on the latest event."
+      },
+      {
+        "name": "delay_reason",
+        "type": "string",
+        "comment": "Delay reason on the latest event, or null."
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "comment": "Status on the latest event."
+      },
+      {
+        "name": "cancelled",
+        "type": "boolean",
+        "comment": "True when any event is FlightCancelled."
+      },
+      {
+        "name": "rerouted",
+        "type": "boolean",
+        "comment": "True when any event is FlightRerouted."
+      },
+      {
+        "name": "diverted",
+        "type": "boolean",
+        "comment": "True when any event has status diverted."
+      }
+    ]
+  },
+  "gold_airport_pax_journeys": {
+    "description": "One row per passenger on a flight, joined to the flight, the airline, the tail, the aircraft type, and both airports. This is the large table.",
+    "format": "parquet",
+    "prefix": "gold/airports/pax_journeys/",
+    "projection": {
+      "column": "flight_date",
+      "format": "yyyy-MM-dd",
+      "range": "2026-04-01,2026-05-30",
+      "interval": "1",
+      "interval_unit": "DAYS",
+      "template_suffix": "flight_date=${flight_date}/"
+    },
+    "partition_keys": [
+      {
+        "name": "flight_date",
+        "type": "string",
+        "comment": "UTC date of scheduled departure, yyyy-MM-dd. The directory is flight_date=YYYY-MM-DD."
+      }
+    ],
+    "columns": [
+      {
+        "name": "passenger_id",
+        "type": "string",
+        "comment": "Passenger id. One row per passenger on a flight."
+      },
+      {
+        "name": "passenger_name",
+        "type": "string",
+        "comment": "Synthetic passenger name."
+      },
+      {
+        "name": "flight_id",
+        "type": "string",
+        "comment": "Flight id. One gold flight row per id."
+      },
+      {
+        "name": "airline_iata",
+        "type": "string",
+        "comment": "Airline IATA code."
+      },
+      {
+        "name": "airline_name",
+        "type": "string",
+        "comment": "Airline name from the reference table."
+      },
+      {
+        "name": "origin_iata",
+        "type": "string",
+        "comment": "Origin airport IATA code."
+      },
+      {
+        "name": "origin_city",
+        "type": "string",
+        "comment": "Origin city from the airport reference."
+      },
+      {
+        "name": "destination_iata",
+        "type": "string",
+        "comment": "Destination after the latest event, so a reroute shows the new airport."
+      },
+      {
+        "name": "destination_city",
+        "type": "string",
+        "comment": "Destination city from the airport reference."
+      },
+      {
+        "name": "aircraft_type",
+        "type": "string",
+        "comment": "Aircraft type ICAO code."
+      },
+      {
+        "name": "aircraft_type_name",
+        "type": "string",
+        "comment": "Aircraft type name from the reference table."
+      },
+      {
+        "name": "tail_number",
+        "type": "string",
+        "comment": "Synthetic tail number."
+      },
+      {
+        "name": "seats",
+        "type": "int",
+        "comment": "Seats on this tail, from the aircraft reference."
+      },
+      {
+        "name": "checked_in",
+        "type": "boolean",
+        "comment": "True when a PassengerCheckedIn event exists."
+      },
+      {
+        "name": "bag_dropped",
+        "type": "boolean",
+        "comment": "True when a BagDropped event exists."
+      },
+      {
+        "name": "boarded",
+        "type": "boolean",
+        "comment": "Passengers who boarded and were not a no-show."
+      },
+      {
+        "name": "no_show",
+        "type": "boolean",
+        "comment": "True when a PassengerNoShow event exists."
+      },
+      {
+        "name": "bags",
+        "type": "int",
+        "comment": "Highest bag count seen for this passenger."
+      },
+      {
+        "name": "seat",
+        "type": "string",
+        "comment": "Last seat assignment, or null."
+      }
+    ]
+  },
+  "gold_airport_weather_impact": {
+    "description": "One row per flight with the origin weather report for the departure hour. Weather is broadcast. A flight with no report has null weather columns.",
+    "format": "parquet",
+    "prefix": "gold/airports/weather_impact/",
+    "projection": {
+      "column": "flight_date",
+      "format": "yyyy-MM-dd",
+      "range": "2026-04-01,2026-05-30",
+      "interval": "1",
+      "interval_unit": "DAYS",
+      "template_suffix": "flight_date=${flight_date}/"
+    },
+    "partition_keys": [
+      {
+        "name": "flight_date",
+        "type": "string",
+        "comment": "UTC date of scheduled departure, yyyy-MM-dd. The directory is flight_date=YYYY-MM-DD."
+      }
+    ],
+    "columns": [
+      {
+        "name": "flight_id",
+        "type": "string",
+        "comment": "Flight id. One gold flight row per id."
+      },
+      {
+        "name": "origin_iata",
+        "type": "string",
+        "comment": "Origin airport IATA code."
+      },
+      {
+        "name": "destination_iata",
+        "type": "string",
+        "comment": "Destination after the latest event, so a reroute shows the new airport."
+      },
+      {
+        "name": "scheduled_departure_at",
+        "type": "string",
+        "comment": "Scheduled departure, ISO-8601 UTC text."
+      },
+      {
+        "name": "delay_minutes",
+        "type": "int",
+        "comment": "Off-block delay on the latest event."
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "comment": "Status on the latest event."
+      },
+      {
+        "name": "flight_category",
+        "type": "string",
+        "comment": "VFR, MVFR, IFR, or LIFR at the origin for the departure hour. Null when no report matches."
+      },
+      {
+        "name": "precip",
+        "type": "string",
+        "comment": "none, rain, snow, or thunderstorm. Null when no report matches."
+      },
+      {
+        "name": "wind_speed_kt",
+        "type": "int",
+        "comment": "Wind speed in knots at the origin for the departure hour."
+      },
+      {
+        "name": "airport_closed",
+        "type": "boolean",
+        "comment": "True when the origin report says the airport is closed."
+      },
+      {
+        "name": "delayed",
+        "type": "boolean",
+        "comment": "True when delay_minutes is greater than zero."
+      }
+    ]
+  },
+  "gold_airport_fuel_by_route": {
+    "description": "Planned fuel and uplift summed by origin, destination, and flight date. The latest fuel event for each flight is the one that counts.",
+    "format": "parquet",
+    "prefix": "gold/airports/fuel_by_route/",
+    "projection": {
+      "column": "flight_date",
+      "format": "yyyy-MM-dd",
+      "range": "2026-04-01,2026-05-30",
+      "interval": "1",
+      "interval_unit": "DAYS",
+      "template_suffix": "flight_date=${flight_date}/"
+    },
+    "partition_keys": [
+      {
+        "name": "flight_date",
+        "type": "string",
+        "comment": "UTC date of scheduled departure, yyyy-MM-dd. The directory is flight_date=YYYY-MM-DD."
+      }
+    ],
+    "columns": [
+      {
+        "name": "origin_iata",
+        "type": "string",
+        "comment": "Origin airport IATA code."
+      },
+      {
+        "name": "destination_iata",
+        "type": "string",
+        "comment": "Destination after the latest event, so a reroute shows the new airport."
+      },
+      {
+        "name": "flights",
+        "type": "bigint",
+        "comment": "Number of flights in this group."
+      },
+      {
+        "name": "planned_fuel_kg",
+        "type": "double",
+        "comment": "Sum of planned fuel kilograms from the latest fuel event of each flight."
+      },
+      {
+        "name": "uplift_kg",
+        "type": "double",
+        "comment": "Sum of uplift kilograms from the latest fuel event of each flight."
+      }
+    ]
+  },
+  "gold_airport_daily_ops": {
+    "description": "Departures, arrivals, cancellations, and average departure delay for one airport on one flight date. Arrivals skip cancelled flights.",
+    "format": "parquet",
+    "prefix": "gold/airports/airport_daily_ops/",
+    "projection": {
+      "column": "flight_date",
+      "format": "yyyy-MM-dd",
+      "range": "2026-04-01,2026-05-30",
+      "interval": "1",
+      "interval_unit": "DAYS",
+      "template_suffix": "flight_date=${flight_date}/"
+    },
+    "partition_keys": [
+      {
+        "name": "flight_date",
+        "type": "string",
+        "comment": "UTC date of scheduled departure, yyyy-MM-dd. The directory is flight_date=YYYY-MM-DD."
+      }
+    ],
+    "columns": [
+      {
+        "name": "airport_iata",
+        "type": "string",
+        "comment": "Airport IATA code."
+      },
+      {
+        "name": "departures",
+        "type": "bigint",
+        "comment": "Flights scheduled to leave this airport on this flight date."
+      },
+      {
+        "name": "arrivals",
+        "type": "bigint",
+        "comment": "Flights scheduled to arrive here that were not cancelled."
+      },
+      {
+        "name": "cancellations",
+        "type": "bigint",
+        "comment": "Departures from this airport that were cancelled."
+      },
+      {
+        "name": "avg_departure_delay_minutes",
+        "type": "double",
+        "comment": "Average delay_minutes of departures from this airport."
+      }
+    ]
+  },
+  "gold_airport_od_matrix": {
+    "description": "Flights and passengers between one origin and one destination on one flight date. boarded counts passengers who boarded and were not a no-show.",
+    "format": "parquet",
+    "prefix": "gold/airports/od_matrix/",
+    "projection": {
+      "column": "flight_date",
+      "format": "yyyy-MM-dd",
+      "range": "2026-04-01,2026-05-30",
+      "interval": "1",
+      "interval_unit": "DAYS",
+      "template_suffix": "flight_date=${flight_date}/"
+    },
+    "partition_keys": [
+      {
+        "name": "flight_date",
+        "type": "string",
+        "comment": "UTC date of scheduled departure, yyyy-MM-dd. The directory is flight_date=YYYY-MM-DD."
+      }
+    ],
+    "columns": [
+      {
+        "name": "origin_iata",
+        "type": "string",
+        "comment": "Origin airport IATA code."
+      },
+      {
+        "name": "destination_iata",
+        "type": "string",
+        "comment": "Destination after the latest event, so a reroute shows the new airport."
+      },
+      {
+        "name": "flights",
+        "type": "bigint",
+        "comment": "Number of flights in this group."
+      },
+      {
+        "name": "passengers",
+        "type": "bigint",
+        "comment": "Passenger rows on this origin-destination pair."
+      },
+      {
+        "name": "boarded",
+        "type": "boolean",
+        "comment": "Passengers who boarded and were not a no-show."
+      }
+    ]
+  }
+}

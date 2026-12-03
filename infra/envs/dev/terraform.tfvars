@@ -1,22 +1,23 @@
-# Dev lake, Glue catalog, Athena, and the gold-orders Glue job.
+# Dev lake, Glue catalog, Athena, the gold-orders job, and the airport job.
 # Account 737334244495, region eu-north-1.
 # Lake bucket: ecom-737334244495-dev-lake
-# CI rejects this file unless those three flags are the only ones set to true.
-# The Glue job brings exactly one IAM role. Nothing else in this file does.
+# The airport job uses 5 workers for the first test. The 60-day run uses 10.
 aws_region  = "eu-north-1"
 environment = "dev"
 name_prefix = "ecom-737334244495"
 
-enable_networking    = false
-enable_data_lake     = true
-enable_analytics     = true
-enable_glue_jobs     = true
-enable_relational    = false
-enable_nosql         = false
-enable_streaming     = false
-enable_api           = false
-enable_llm           = false
-enable_observability = false
+enable_networking       = false
+enable_data_lake        = true
+enable_analytics        = true
+enable_glue_jobs        = true
+enable_airport_glue_job = true
+airport_glue_workers    = 5
+enable_relational       = false
+enable_nosql            = false
+enable_streaming        = false
+enable_api              = false
+enable_llm              = false
+enable_observability    = false
 
 # Smallest per-query scan cap the Terraform AWS provider accepts (10 MiB).
 # This is the orders workgroup. The airport workgroup is separate.
