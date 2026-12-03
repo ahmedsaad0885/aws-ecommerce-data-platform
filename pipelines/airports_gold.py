@@ -166,6 +166,43 @@ def salt_buckets(skew_mode: str) -> int:
     return SALT_BUCKETS if skew_mode == "salt" else 0
 
 
+EVENT_STREAMS = (
+    "flight_events",
+    "passenger_events",
+    "fuel_records",
+    "weather_reports",
+)
+# S3 rejects an object key longer than 1024 bytes with HTTP 400.
+S3_KEY_MAX_BYTES = 1024
+
+
+def event_paths(root: str, stream: str, dates: list[str]) -> list[str]:
+    """One ``dt=`` directory per day.
+
+    Spark's JSON reader treats a Python string as a single path. Joining 60
+    ``s3://`` URIs with commas makes that one key thousands of bytes long.
+    S3 answers with HTTP 400. A list of separate paths stays under the limit
+    and reads the same files a one-day run reads.
+    """
+    if stream not in EVENT_STREAMS:
+        raise ValueError(f"unknown event stream {stream!r}")
+    if not dates:
+        raise ValueError("dates must not be empty")
+    base = root if root.endswith("/") else root + "/"
+    paths = []
+    for day in dates:
+        if len(day) != 10 or day[4] != "-" or day[7] != "-":
+            raise ValueError(f"date must be YYYY-MM-DD, got {day!r}")
+        path = f"{base}{stream}/dt={day}"
+        if any(char in path for char in ",{}* \n"):
+            raise ValueError(f"refusing path with a glob or a comma: {path}")
+        key = path.split("://", 1)[-1].split("/", 1)[-1]
+        if len(key.encode("utf-8")) > S3_KEY_MAX_BYTES:
+            raise ValueError(f"path key is longer than {S3_KEY_MAX_BYTES} bytes")
+        paths.append(path)
+    return paths
+
+
 def flight_date_of(scheduled_departure_at: str) -> str:
     if len(scheduled_departure_at) < 10:
         raise ValueError(f"scheduled_departure_at is not a timestamp: {scheduled_departure_at!r}")

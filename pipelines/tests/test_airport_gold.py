@@ -192,6 +192,28 @@ def _tiny():
     return flights, passengers, fuel, weather, airports, aircraft, aircraft_types, airlines
 
 
+def test_sixty_day_paths_are_separate_and_inside_the_horizon():
+    root = "s3://ecom-737334244495-dev-lake/raw/airports/"
+    dates = gold.operating_dates("2026-04-01", "60")
+    assert dates[0] == "2026-04-01"
+    assert dates[-1] == "2026-05-30"
+    assert len(dates) == 60
+    one = gold.event_paths(root, "flight_events", ["2026-04-01"])
+    assert one == [root + "flight_events/dt=2026-04-01"]
+    for stream in gold.EVENT_STREAMS:
+        paths = gold.event_paths(root, stream, dates)
+        assert len(paths) == 60
+        assert len(set(paths)) == 60
+        for path, day in zip(paths, dates):
+            assert path == f"{root}{stream}/dt={day}"
+            assert "," not in path and "{" not in path and "*" not in path
+            assert path.count("s3://") == 1
+            key = path.split("/", 3)[-1]
+            assert len(key.encode("utf-8")) < gold.S3_KEY_MAX_BYTES
+        joined = ",".join(paths)
+        assert len(joined.encode("utf-8")) > gold.S3_KEY_MAX_BYTES
+
+
 def test_date_window_rejects_a_day_past_the_horizon():
     assert gold.operating_dates("2026-04-01", "1") == ["2026-04-01"]
     assert gold.operating_dates("2026-04-01", "60")[-1] == "2026-05-30"

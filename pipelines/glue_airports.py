@@ -118,9 +118,19 @@ def apply_conf(spark: SparkSession, skew_mode: str) -> None:
         spark.conf.set(key, value)
 
 
-def read_ndjson(spark: SparkSession, path: str, schema: StructType) -> DataFrame:
-    """Read uncompressed NDJSON. The schema is explicit so Spark does not guess."""
-    return spark.read.schema(schema).option("mode", "FAILFAST").json(path)
+def read_ndjson(spark: SparkSession, path: str | list[str], schema: StructType) -> DataFrame:
+    """Read uncompressed NDJSON. The schema is explicit so Spark does not guess.
+
+    ``path`` is one directory or a list of directories. A comma-joined string
+    is one illegal key, so this refuses it.
+    """
+    paths = [path] if isinstance(path, str) else list(path)
+    if not paths:
+        raise ValueError("json read needs at least one path")
+    for item in paths:
+        if "," in item:
+            raise ValueError(f"refusing a comma-joined json path: {item[:120]}")
+    return spark.read.schema(schema).option("mode", "FAILFAST").json(paths)
 
 
 def _collapse_frame(frame: DataFrame, key, collapse, schema: StructType) -> DataFrame:
@@ -403,12 +413,6 @@ def build_frames(
     }
 
 
-def _date_paths(root: str, stream: str, dates: list[str]) -> str:
-    # A comma-separated glob is not used. Spark accepts a list via a directory
-    # per call; we union the day folders so a missing day fails that read.
-    return ",".join(f"{root}{stream}/dt={day}" for day in dates)
-
-
 def transform(
     spark: SparkSession,
     raw_root: str,
@@ -422,10 +426,10 @@ def transform(
     apply_conf(spark, skew_mode)
     root = raw_root if raw_root.endswith("/") else raw_root + "/"
     gold = gold_root if gold_root.endswith("/") else gold_root + "/"
-    flights = read_ndjson(spark, _date_paths(root, "flight_events", dates), FLIGHT_SCHEMA)
-    passengers = read_ndjson(spark, _date_paths(root, "passenger_events", dates), PASSENGER_SCHEMA)
-    fuel = read_ndjson(spark, _date_paths(root, "fuel_records", dates), FUEL_SCHEMA)
-    weather = read_ndjson(spark, _date_paths(root, "weather_reports", dates), WEATHER_SCHEMA)
+    flights = read_ndjson(spark, rules.event_paths(root, "flight_events", dates), FLIGHT_SCHEMA)
+    passengers = read_ndjson(spark, rules.event_paths(root, "passenger_events", dates), PASSENGER_SCHEMA)
+    fuel = read_ndjson(spark, rules.event_paths(root, "fuel_records", dates), FUEL_SCHEMA)
+    weather = read_ndjson(spark, rules.event_paths(root, "weather_reports", dates), WEATHER_SCHEMA)
     airports = read_ndjson(spark, root + "reference/airports", AIRPORT_SCHEMA)
     aircraft = read_ndjson(spark, root + "reference/aircraft", AIRCRAFT_SCHEMA)
     aircraft_types = read_ndjson(spark, root + "reference/aircraft_types", AIRCRAFT_TYPE_SCHEMA)
