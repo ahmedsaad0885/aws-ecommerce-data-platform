@@ -436,8 +436,8 @@
       },
       {
         "name": "boarded",
-        "type": "boolean",
-        "comment": "Passengers who boarded and were not a no-show."
+        "type": "bigint",
+        "comment": "Count of passengers who boarded and were not a no-show."
       }
     ]
   }
