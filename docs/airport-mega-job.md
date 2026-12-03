@@ -51,7 +51,7 @@ Every table is partitioned by `flight_date` (string, `yyyy-MM-dd`). That column 
 
 A second run of the same dates replaces those `flight_date` folders and leaves every other date alone. That is dynamic partition overwrite. The job does not delete a date you did not ask it to rebuild.
 
-The job reads the NDJSON by path, with the column types written in the program. It does not ask the Glue catalog what the raw files look like. The catalog is what Athena uses afterwards.
+The job reads the NDJSON by path, with the column types written in the program. It does not ask the Glue catalog what the raw files look like. The catalog is what Athena uses afterwards. Each day is a separate directory, `raw/airports/<stream>/dt=YYYY-MM-DD/`. A 60-day run passes those 60 directories as a list. It does not glue them into one comma-separated path, because S3 rejects a key longer than 1024 bytes with HTTP 400.
 
 ## How big the output is
 
