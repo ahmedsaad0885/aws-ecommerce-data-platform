@@ -54,8 +54,23 @@ output "gold_orders_job_name" {
 }
 
 output "gold_orders_job_role_arn" {
-  description = "IAM role the gold-orders Glue job assumes. This is the only role in the dev stack."
+  description = "IAM role the gold-orders Glue job assumes."
   value       = var.enable_glue_jobs ? module.glue_jobs[0].role_arn : null
+}
+
+output "airports_job_name" {
+  description = "Glue job that writes gold/airports Parquet. Null when the airport job is off."
+  value       = var.enable_airport_glue_job ? module.glue_airports[0].job_name : null
+}
+
+output "airports_job_role_arn" {
+  description = "IAM role the airport Glue job assumes. It is not the gold-orders role."
+  value       = var.enable_airport_glue_job ? module.glue_airports[0].role_arn : null
+}
+
+output "airports_glue_workers" {
+  description = "G.1X workers configured on the airport job."
+  value       = var.enable_airport_glue_job ? module.glue_airports[0].number_of_workers : null
 }
 
 output "gold_orders_script_location" {

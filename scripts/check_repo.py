@@ -81,10 +81,18 @@ REQUIRED = [
     "infra/modules/analytics/tables.json",
     "infra/modules/analytics/queries.json",
     "infra/modules/glue-jobs/main.tf",
+    "infra/modules/glue-airports/main.tf",
+    "infra/modules/analytics/airport_gold_tables.json",
     "pipelines/glue_gold_orders.py",
     "pipelines/glue_job_main.py",
+    "pipelines/airports_gold.py",
+    "pipelines/glue_airports.py",
+    "pipelines/glue_airports_main.py",
+    "docs/airport-mega-job.md",
     ".github/workflows/dev-glue-job.yml",
     ".github/workflows/dev-glue-job-run.yml",
+    ".github/workflows/dev-airports-glue.yml",
+    ".github/workflows/dev-airports-glue-run.yml",
     ".github/workflows/dev-airports.yml",
 ]
 
@@ -177,6 +185,8 @@ DEV_TFVARS = {
     "enable_data_lake": "true",
     "enable_analytics": "true",
     "enable_glue_jobs": "true",
+    "enable_airport_glue_job": "true",
+    "airport_glue_workers": "5",
     "athena_bytes_scanned_cutoff_per_query": "10485760",
     "airport_bytes_scanned_cutoff_per_query": "5368709120",
     "enable_relational": "false",
@@ -516,6 +526,149 @@ def glue_role_policy_errors(module: str | None = None) -> list[str]:
     return errors
 
 
+AIRPORT_GLUE_LIST_PREFIXES = (
+    '"raw"',
+    '"raw/"',
+    '"raw/airports"',
+    '"raw/airports/"',
+    '"raw/airports/*"',
+    '"gold"',
+    '"gold/"',
+    '"gold/airports"',
+    '"gold/airports/"',
+    '"gold/airports/*"',
+    '"glue-temp"',
+    '"glue-temp/"',
+    '"glue-temp/airports"',
+    '"glue-temp/airports/"',
+    '"glue-temp/airports/*"',
+    '"glue-scripts"',
+    '"glue-scripts/"',
+    '"glue-scripts/*"',
+)
+AIRPORT_GLUE_WRITE_RESOURCES = (
+    '"${local.bucket_arn}/${local.gold_prefix}/*"',
+    '"${local.bucket_arn}/${local.temp_prefix}/*"',
+    '"${local.bucket_arn}/${local.gold_prefix}/"',
+    '"${local.bucket_arn}/${local.temp_prefix}/"',
+    '"${local.bucket_arn}/${local.gold_prefix}_$folder$"',
+    '"${local.bucket_arn}/${local.temp_prefix}_$folder$"',
+)
+
+
+def airport_glue_role_policy_errors(module: str | None = None) -> list[str]:
+    """The airport role lists raw/airports parents and writes only gold/airports."""
+    if module is None:
+        path = ROOT / "infra/modules/glue-airports/main.tf"
+        if not path.is_file():
+            return ["glue-airports module is missing"]
+        module = path.read_text(encoding="utf-8")
+    errors = []
+    listing = _statement_block(module, "ListJobPrefixes")
+    if not listing:
+        return ["airport glue role policy is missing ListJobPrefixes"]
+    if 'actions   = ["s3:ListBucket"]' not in listing and 'actions = ["s3:ListBucket"]' not in listing:
+        errors.append("airport ListJobPrefixes must allow only s3:ListBucket")
+    if "s3:GetObject" in listing or "s3:*" in listing:
+        errors.append("airport ListJobPrefixes allows an action other than s3:ListBucket")
+    if "resources = [local.bucket_arn]" not in listing:
+        errors.append("airport ListBucket must be granted on the lake bucket ARN only")
+    values = _list_values(listing)
+    if tuple(values) != AIRPORT_GLUE_LIST_PREFIXES:
+        errors.append(f"airport ListBucket prefixes drifted: {values}")
+    if '""' in values or '"gold/*"' in values or '"raw/*"' in values or '"raw/order-events"' in values:
+        errors.append("airport ListBucket includes an empty prefix, gold/*, raw/*, or orders")
+    writing = _statement_block(module, "WriteAirportsGold")
+    for action in ("s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload"):
+        if action not in writing:
+            errors.append(f"WriteAirportsGold is missing {action}")
+    if "s3:*" in writing:
+        errors.append("WriteAirportsGold must not use s3:*")
+    for resource in AIRPORT_GLUE_WRITE_RESOURCES:
+        if resource not in writing:
+            errors.append(f"WriteAirportsGold is missing {resource}")
+    if "raw/airports" in writing or "gold/orders" in writing or '"${local.bucket_arn}/gold/*"' in writing:
+        errors.append("WriteAirportsGold must not grant raw/airports or gold/orders or gold/*")
+    reading = _statement_block(module, "ReadAirportsRaw")
+    if '"${local.bucket_arn}/${local.raw_prefix}/*"' not in reading:
+        errors.append("ReadAirportsRaw must read raw/airports/*")
+    if "s3:PutObject" in reading or "s3:DeleteObject" in reading:
+        errors.append("ReadAirportsRaw must not write")
+    if 'resource "aws_glue_crawler"' in module:
+        errors.append("glue-airports module must not declare a crawler")
+    if module.count('resource "aws_iam_role"') != 1:
+        errors.append("glue-airports module must declare exactly one IAM role")
+    if module.count('resource "aws_glue_job"') != 1:
+        errors.append("glue-airports module must declare exactly one Glue job")
+    return errors
+
+
+def check_airport_glue_workflows() -> list[str]:
+    errors = []
+    apply_path = ROOT / ".github/workflows/dev-airports-glue.yml"
+    run_path = ROOT / ".github/workflows/dev-airports-glue-run.yml"
+    if not apply_path.is_file() or not run_path.is_file():
+        return ["airport glue workflows are missing"]
+    apply = apply_path.read_text(encoding="utf-8")
+    run = run_path.read_text(encoding="utf-8")
+    for label, text in (("dev-airports-glue", apply), ("dev-airports-glue-run", run)):
+        for banned in ("id-token:", "role-to-assume", "\npush:", "aws s3 ", "--expected-bucket-owner"):
+            if banned in text:
+                errors.append(f"{label} workflow contains {banned.strip()!r}")
+        for required in (
+            "workflow_dispatch:",
+            "force-skip-oidc",
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SECRET_ACCESS_KEY",
+            "eu-north-1",
+            "737334244495",
+            "refs/heads/main",
+        ):
+            if required not in text:
+                errors.append(f"{label} workflow is missing {required}")
+    for required in (
+        "name: Dev airports Glue job",
+        "pull_request:",
+        "apply-dev-airports-glue-job",
+        "check_dev_plan.py",
+        "--require-airports-glue",
+        "ecom-737334244495-dev-lake",
+        "ecom-737334244495-dev-airports-mega-gold",
+        "if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'apply-dev-airports-glue-job' && github.ref != 'refs/heads/main'",
+        "if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'apply-dev-airports-glue-job' && github.ref == 'refs/heads/main'",
+    ):
+        if required not in apply:
+            errors.append(f"dev-airports-glue workflow is missing {required}")
+    if apply.count("terraform -chdir=infra apply") != 1:
+        errors.append("dev-airports-glue workflow must contain exactly one terraform apply")
+    if "terraform -chdir=infra apply" in run or "terraform apply" in run:
+        errors.append("dev-airports-glue-run workflow must not terraform apply")
+    if run.count("aws glue start-job-run") != 1:
+        errors.append("dev-airports-glue-run workflow must contain exactly one start-job-run")
+    for required in (
+        "name: Dev airports Glue job run",
+        "start-dev-airports-glue",
+        "ecom-737334244495-dev-airports-mega-gold",
+        "start_date",
+        "2026-04-01",
+        "skew_mode",
+        "aqe",
+        "DPUSeconds",
+        "SUCCEEDED",
+        "pull_request:",
+        "if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'start-dev-airports-glue' && github.ref != 'refs/heads/main'",
+        "if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'start-dev-airports-glue' && github.ref == 'refs/heads/main'",
+    ):
+        if required not in run:
+            errors.append(f"dev-airports-glue-run workflow is missing {required}")
+    module = (ROOT / "infra/modules/glue-airports/main.tf").read_text(encoding="utf-8")
+    for required in ('"5.0"', '"G.1X"', "${var.name}-airports-mega-gold", "timeout           = 60"):
+        if required not in module:
+            errors.append(f"glue-airports module is missing {required}")
+    errors.extend(airport_glue_role_policy_errors(module))
+    return errors
+
+
 def check_glue_workflows() -> list[str]:
     errors = []
     apply_path = ROOT / ".github/workflows/dev-glue-job.yml"
@@ -585,15 +738,15 @@ def self_test_guards() -> list[str]:
         good_be = backend_path.read_text(encoding="utf-8")
         if scope_errors(good_tf, good_be):
             errors.append("committed dev files failed the scope self-test")
-        relational = good_tf.replace("enable_relational    = false", "enable_relational    = true", 1)
+        relational = good_tf.replace("enable_relational       = false", "enable_relational       = true", 1)
         if relational == good_tf or not any("enable_relational" in item for item in scope_errors(relational, good_be)):
             errors.append("scope self-test did not reject enable_relational=true")
-        analytics_off = good_tf.replace("enable_analytics     = true", "enable_analytics     = false", 1)
+        analytics_off = good_tf.replace("enable_analytics        = true", "enable_analytics        = false", 1)
         if analytics_off == good_tf or not any(
             "enable_analytics" in item for item in scope_errors(analytics_off, good_be)
         ):
             errors.append("scope self-test did not reject enable_analytics=false")
-        glue_off = good_tf.replace("enable_glue_jobs     = true", "enable_glue_jobs     = false", 1)
+        glue_off = good_tf.replace("enable_glue_jobs        = true", "enable_glue_jobs        = false", 1)
         if glue_off == good_tf or not any("enable_glue_jobs" in item for item in scope_errors(glue_off, good_be)):
             errors.append("scope self-test did not reject enable_glue_jobs=false")
         cutoff = good_tf.replace("10485760", "999", 1)
@@ -712,6 +865,7 @@ def main() -> int:
         + check_land_workflow()
         + check_airport_land_workflow()
         + check_glue_workflows()
+        + check_airport_glue_workflows()
         + check_airport_workflow()
         + self_test_guards()
     )

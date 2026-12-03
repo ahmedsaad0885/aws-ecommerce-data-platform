@@ -8,6 +8,7 @@ Terraform skeleton for the data platform. One root module, three environments. M
 | `data-lake` | Lake bucket, prefix markers, and prefix lifecycle |
 | `analytics` | Glue database, external tables, Athena workgroup, saved queries. No IAM role |
 | `glue-jobs` | One Glue job that writes Parquet gold orders, plus the one role that job assumes |
+| `glue-airports` | One Glue job that writes Parquet airport gold tables, plus a separate role |
 | `relational` | PostgreSQL instance in the private subnets |
 | `nosql` | Product catalog table |
 | `streaming` | Event bus, order stream, Firehose delivery into `raw/` |
@@ -65,7 +66,7 @@ Example tfvars still plan the full stack. Do not apply them for this account. Pa
 
 [`.github/workflows/dev-data-lake.yml`](../.github/workflows/dev-data-lake.yml) uses the existing access-key secrets `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. It does not use OIDC or an assumed role. The fmt/validate job in `ci.yml` is unchanged: `terraform init -backend=false`, no credentials.
 
-- A pull request plans the dev lake, the catalog, and the gold-orders job, and never applies. The plan guard requires the lake resources to be unchanged. It requires the catalog, the workgroup, and the tables. It allows exactly one Glue role, that role's inline policy, the job, the script object, and the rules zip. It rejects every other IAM identity, every crawler, and every other module.
+- A pull request plans the dev lake, the catalog, the gold-orders job, and the airport Glue job, and never applies. The gold-orders guard still allows only that job's role. The airport job is a second role, allowed only under `module.glue_airports`, and its apply workflow is **Dev airports Glue job** with confirm `apply-dev-airports-glue-job`. The guard rejects every other IAM identity, every crawler, and every other module.
 - Merge does not create resources.
 - Apply the catalog and the job with **Actions → Dev Glue gold orders → Run workflow**, on `main`, confirm `apply-dev-glue-job`. **Actions → Dev lake and analytics** with `apply-dev-analytics` applies the same state. Do not run both at once. Any other branch, or any other confirm value, does not apply. The old confirm string `apply-dev-lake` does not apply.
 - Start the job with **Actions → Dev Glue gold orders run**, on `main`, confirm `start-dev-gold-orders`. That workflow does not run Terraform.

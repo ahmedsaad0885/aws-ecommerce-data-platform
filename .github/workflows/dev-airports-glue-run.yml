@@ -1,0 +1,158 @@
+# Start the airports Glue job. This file does not run Terraform and it does
+# not call aws s3. pull_request prints the job name and does not call AWS.
+# A run starts only from workflow_dispatch on main after typing
+# start-dev-airports-glue.
+name: Dev airports Glue job run
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type start-dev-airports-glue to start the job and wait for it. Any other value does not start it."
+        required: true
+        default: plan
+        type: string
+      start_date:
+        description: "First flight date, YYYY-MM-DD. Stay inside 2026-04-01 through 2026-05-30."
+        required: true
+        default: "2026-04-01"
+        type: string
+      days:
+        description: "How many flight dates to build, from 1 to 60. Use 1 first."
+        required: true
+        default: "1"
+        type: string
+      skew_mode:
+        description: "aqe lets Spark split hot keys. salt copies each flight into 16 buckets."
+        required: true
+        default: aqe
+        type: choice
+        options:
+          - aqe
+          - salt
+      workers:
+        description: "G.1X workers for this run, including the driver. 5 for one day. 10 for 60 days."
+        required: true
+        default: "5"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-airports-glue-run-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dry-run:
+    name: dry-run airports glue start
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.confirm != 'start-dev-airports-glue')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Show the command without starting a job
+        run: |
+          echo "Dry run. This workflow does not start a Glue job from a pull request."
+          echo "Job name: ecom-737334244495-dev-airports-mega-gold"
+          echo "Region: eu-north-1"
+          echo "Account: 737334244495"
+          echo "First test: start_date 2026-04-01, days 1, skew_mode aqe, workers 5."
+          echo "After that apply is on main, run this workflow from main and type start-dev-airports-glue."
+
+  reject-off-main:
+    name: refuse start off main
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'start-dev-airports-glue' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse
+        run: |
+          echo "Refusing to start the Glue job from ${{ github.ref }}."
+          echo "Run Dev airports Glue job run from the main branch and type start-dev-airports-glue."
+          exit 1
+
+  start:
+    name: start airports glue job
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'start-dev-airports-glue' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      AWS_EC2_METADATA_DISABLED: "true"
+      JOB_NAME: ecom-737334244495-dev-airports-mega-gold
+      START_DATE: ${{ github.event.inputs.start_date }}
+      DAYS: ${{ github.event.inputs.days }}
+      SKEW_MODE: ${{ github.event.inputs.skew_mode }}
+      WORKERS: ${{ github.event.inputs.workers }}
+    steps:
+      - name: Require AWS access key secrets
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          if [ -z "${AWS_ACCESS_KEY_ID}" ] || [ -z "${AWS_SECRET_ACCESS_KEY}" ]; then
+            echo "::error::Repo secrets AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY must both be set."
+            exit 1
+          fi
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: eu-north-1
+          allowed-account-ids: "737334244495"
+          force-skip-oidc: "true"
+          disable-retry: "true"
+          output-credentials: "false"
+
+      - name: Start the job and wait for a terminal state
+        run: |
+          set -euo pipefail
+          if [[ ! "$START_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+            echo "start_date must be YYYY-MM-DD, got ${START_DATE}"
+            exit 1
+          fi
+          if [[ ! "$DAYS" =~ ^[0-9]+$ ]] || (( DAYS < 1 || DAYS > 60 )); then
+            echo "days must be from 1 to 60, got ${DAYS}"
+            exit 1
+          fi
+          if [[ "$SKEW_MODE" != "aqe" && "$SKEW_MODE" != "salt" ]]; then
+            echo "skew_mode must be aqe or salt, got ${SKEW_MODE}"
+            exit 1
+          fi
+          if [[ ! "$WORKERS" =~ ^[0-9]+$ ]] || (( WORKERS < 2 || WORKERS > 20 )); then
+            echo "workers must be from 2 to 20, got ${WORKERS}"
+            exit 1
+          fi
+          run_id="$(aws glue start-job-run \
+            --job-name "$JOB_NAME" \
+            --worker-type G.1X \
+            --number-of-workers "$WORKERS" \
+            --arguments "{\"--start_date\":\"${START_DATE}\",\"--days\":\"${DAYS}\",\"--skew_mode\":\"${SKEW_MODE}\"}" \
+            --query JobRunId --output text)"
+          echo "Started ${JOB_NAME} run ${run_id} start_date=${START_DATE} days=${DAYS} skew_mode=${SKEW_MODE} workers=${WORKERS}"
+          deadline=$((SECONDS + 3900))
+          state="STARTING"
+          while true; do
+            state="$(aws glue get-job-run --job-name "$JOB_NAME" --run-id "$run_id" --query 'JobRun.JobRunState' --output text)"
+            echo "state=${state}"
+            case "$state" in
+              SUCCEEDED|FAILED|TIMEOUT|STOPPED|ERROR) break ;;
+            esac
+            if (( SECONDS > deadline )); then
+              echo "Timed out waiting for ${run_id}. Last state: ${state}"
+              aws glue get-job-run --job-name "$JOB_NAME" --run-id "$run_id" \
+                --query 'JobRun.{State:JobRunState,ExecutionTime:ExecutionTime,DPUSeconds:DPUSeconds,Error:ErrorMessage}' \
+                --output json
+              exit 1
+            fi
+            sleep 20
+          done
+          aws glue get-job-run --job-name "$JOB_NAME" --run-id "$run_id" \
+            --query 'JobRun.{State:JobRunState,ExecutionTime:ExecutionTime,DPUSeconds:DPUSeconds,Error:ErrorMessage,Started:StartedOn,Completed:CompletedOn}' \
+            --output json
+          echo "ExecutionTime is seconds. DPUSeconds is workers times seconds. Multiply DPUSeconds by 0.44 and divide by 3600 for the dollar estimate."
+          if [[ "$state" != "SUCCEEDED" ]]; then
+            echo "Glue run ${run_id} finished ${state}. Logs are in CloudWatch log group /aws-glue/jobs, in eu-north-1."
+            exit 1
+          fi
+          echo "Glue run ${run_id} SUCCEEDED."
