@@ -1,6 +1,6 @@
 # Pipelines
 
-Local batch transforms. The transform uses the Python standard library. Tests need pytest. No AWS SDK, no credentials, and no network calls.
+Local batch transforms. The order transform and the dataset generators use the Python standard library. Tests need pytest. They do not use AWS credentials and they do not call the network. The flight-map Glue entry imports Spark and boto3 only when that job runs.
 
 ## Gold orders
 
@@ -63,3 +63,7 @@ Silver line output (the `prd_2001` quantity and unit price as their own rows) is
 ## Synthetic datasets
 
 `python -m pipelines.datasets` writes the e-commerce world and the airport traffic history. The modules are standard library only. `make dataset` writes the beefy scale under `data/generated/`. pytest uses the `test` scale and checks the committed `sample` snapshots. The gold transform is unchanged: a generated order file is valid input, and the tiny sample above is still the fixture `make pipeline` checks. Commands and scales: [docs/datasets.md](../docs/datasets.md). Airport rules: [docs/airport-data-model.md](../docs/airport-data-model.md). The mega airport preset, written one day at a time, is [docs/airport-mega-dataset.md](../docs/airport-mega-dataset.md).
+
+## Flight map export
+
+`pipelines/airports_map_export.py` turns gold Parquet into the JSON the flight map plays. The functions above `run_job` do not import Spark. `pipelines/tests/test_airports_map_export.py` covers the sample, the KPIs, and the file shape. The Glue entry is the same file. What the files mean, and how to start the job, is [docs/airport-map.md](../docs/airport-map.md).

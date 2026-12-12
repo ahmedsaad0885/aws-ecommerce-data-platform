@@ -18,8 +18,10 @@ override.tf.json
 *.tfvars.json
 !*.tfvars.example
 !infra/envs/dev/terraform.tfvars
+!infra/airports-map/envs/dev/terraform.tfvars
 backend.hcl
 !infra/envs/dev/backend.hcl
+!infra/airports-map/envs/dev/backend.hcl
 *.auto.tfvars
 
 # Packaged Lambda build output

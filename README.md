@@ -17,7 +17,7 @@ Shop systems remain the source of checkouts and catalog edits. This platform tak
 
 The first cut is batch. Streaming resources are declared so the path is visible, and the consumer is a later milestone.
 
-Two synthetic datasets sit in front of that path: a larger e-commerce world that still matches the order contracts, and an airport traffic history (flights, passengers, weather, fuel, reroutes). Both are generated locally. See [docs/datasets.md](docs/datasets.md).
+Two synthetic datasets sit in front of that path: a larger e-commerce world that still matches the order contracts, and an airport traffic history (flights, passengers, weather, fuel, reroutes). Both are generated locally. See [docs/datasets.md](docs/datasets.md). The flight map that plays that history back is [docs/airport-map.md](docs/airport-map.md). It is a separate Terraform state: a private S3 bucket, CloudFront with origin access control, and a small Glue export. Merging does not publish it.
 
 ## Architecture
 
@@ -52,13 +52,15 @@ v1 is the local gold transform plus the Glue job that writes `gold/orders/order_
 
 ```text
 infra/                 Terraform root, modules, and per-environment examples
-pipelines/             Local gold-order transform, dataset generators, and tests
+infra/airports-map/    Separate state for the flight map bucket, CloudFront, and export job
+apps/airports-map/     Static flight map. No build step
+pipelines/             Local gold-order transform, dataset generators, map export, and tests
 services/api/          Lambda stub for the read API
 services/llm/          Review-summary contract, no model call
 data/schemas/          JSON Schema, Avro, and SQL contracts
 data/samples/          Synthetic records
 docs/                  Architecture and data model
-.github/workflows/     Validate and pipeline tests; dev plan; manual catalog, landing, and Glue applies
+.github/workflows/     Validate and pipeline tests; dev plan; manual catalog, landing, Glue, and map applies
 ```
 
 ## Run checks locally

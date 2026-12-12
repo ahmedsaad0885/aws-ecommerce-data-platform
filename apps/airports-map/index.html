@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Airfield · airport flight map</title>
+  <meta name="description" content="Animated playback of airport operations from the dev lake, served by private Amazon S3 and Amazon CloudFront.">
+  <meta name="robots" content="noindex">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' https://cdnjs.cloudflare.com 'unsafe-inline'; img-src 'self' data: blob: https://server.arcgisonline.com https://cdnjs.cloudflare.com; connect-src 'self'; font-src 'self'; worker-src 'none'; base-uri 'self'; object-src 'none'; form-action 'none'">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" integrity="sha384-c6Rcwz4e4CITMbu/NBmnNS8yN2sC3cUElMEMfP3vqqKFp7GOYaaBBCqmaWBjmkjb" crossorigin="anonymous">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="map" role="application" aria-label="Flight map"></div>
+
+  <header class="top">
+    <div class="brand">
+      <p class="eyebrow">eu-north-1 · private CloudFront</p>
+      <h1>Airfield</h1>
+    </div>
+    <p id="range" class="range">Loading the snapshot…</p>
+    <button id="pipeline" class="text-button" type="button" aria-controls="drawer" aria-expanded="false">Pipeline</button>
+  </header>
+
+  <section class="kpis" aria-label="Day totals">
+    <article class="kpi"><span>Flights</span><strong id="kpi-flights">–</strong></article>
+    <article class="kpi"><span>Passengers</span><strong id="kpi-pax">–</strong></article>
+    <article class="kpi"><span>Boarded</span><strong id="kpi-boarded">–</strong></article>
+    <article class="kpi"><span>Avg delay</span><strong id="kpi-delay">–</strong></article>
+    <article class="kpi"><span>Airborne now</span><strong id="kpi-air" aria-live="polite">–</strong></article>
+    <article class="kpi"><span>Busiest hub</span><strong id="kpi-hub">–</strong></article>
+  </section>
+
+  <aside id="drawer" class="drawer" hidden>
+    <div class="drawer-card">
+      <div class="drawer-head">
+        <h2>Pipeline architecture</h2>
+        <button id="close-drawer" class="text-button" type="button">Close</button>
+      </div>
+      <p class="lede">The map does not scan Parquet. A Glue job writes a small JSON snapshot, and CloudFront serves that snapshot from a private bucket.</p>
+      <ol class="steps">
+        <li>
+          <h3>Land</h3>
+          <p>Sixty days of synthetic operations, 1 April 2026 through 30 May 2026, already sit in <code>s3://ecom-737334244495-dev-lake</code>. Reference airports are NDJSON under <code>raw/airports/reference/airports/</code>. About 20,000 flights a day, about 1.2 million flights across the window.</p>
+        </li>
+        <li>
+          <h3>Shape</h3>
+          <p>Glue 5.0 runs Spark 3.5 as <code>ecom-737334244495-dev-airports-mega-gold</code>. A G.1X worker is 4 vCPU and 16 GB, one DPU, <strong>$0.44 per DPU-hour</strong> in Stockholm. The job writes Snappy Parquet under <code>gold/airports/</code>, partitioned by <code>flight_date</code>. Ten workers for the full 60 days is the expected size, about 20 to 40 minutes, roughly <strong>$1.50 to $3</strong>. On the measured day Atlanta had about 1,505 departures and Chicago O'Hare about 1,320. Adaptive Query Execution splits that skew.</p>
+        </li>
+        <li>
+          <h3>Serve</h3>
+          <p><code>ecom-737334244495-dev-airports-map-export</code> is a second Glue 5.0 job with <strong>2 G.1X workers</strong>. It reads <code>flight_facts</code>, <code>od_matrix</code>, and <code>airport_daily_ops</code> plus the airport list, and writes compact JSON. Each day keeps about 1,500 flights, stratified across the 24 hours, so a file stays near 100 KB and the canvas can hold 60 frames a second. KPIs use every flight. The aircraft you see are the sample. Five to fifteen minutes on 2 DPUs is about <strong>$0.07 to $0.22</strong>.</p>
+        </li>
+        <li>
+          <h3>Deliver</h3>
+          <p>The bucket <code>ecom-737334244495-dev-airports-map</code> blocks public access. Amazon CloudFront reads it with Origin Access Control and signs each origin request with SigV4. HTTPS only. <code>/data/*</code> caches for about a minute so a new export shows up quickly. There is no public S3 website endpoint.</p>
+        </li>
+      </ol>
+      <p class="footnote">Account 737334244495. Merging the pull request does not create any of this. Apply and export are separate manual workflow runs.</p>
+    </div>
+  </aside>
+
+  <div id="empty" class="empty" hidden>
+    <div class="empty-card">
+      <p class="eyebrow">No snapshot yet</p>
+      <h2>The map is waiting for its export</h2>
+      <p id="empty-body">This page reads <code>data/manifest.json</code> from the same site. That file is not there yet, so there is nothing to animate. This page does not invent flights.</p>
+      <p>On GitHub, open <strong>Actions → Dev airports map export</strong>, choose the <strong>main</strong> branch, and type <code>export-dev-airports-map</code>. The workflow starts <code>ecom-737334244495-dev-airports-map-export</code>, waits until Glue reports SUCCEEDED, and refreshes <code>/data/*</code>. Then reload.</p>
+      <p class="footnote">A missing object comes back as 403. The origin can read keys and cannot list the bucket, so S3 does not reveal whether a key is absent. 403 and 404 both mean the export has not landed.</p>
+    </div>
+  </div>
+
+  <div id="banner" class="banner" hidden role="status"></div>
+
+  <footer class="dock">
+    <div class="dock-row">
+      <label class="field">
+        <span>Date</span>
+        <select id="date" disabled></select>
+      </label>
+      <label class="field">
+        <span>Hub</span>
+        <select id="hub">
+          <option value="">All airports</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Status</span>
+        <select id="status">
+          <option value="">All statuses</option>
+          <option value="O">On time</option>
+          <option value="D">Delayed</option>
+          <option value="X">Cancelled</option>
+          <option value="V">Diverted</option>
+          <option value="R">Rerouted</option>
+        </select>
+      </label>
+      <div class="playback">
+        <button id="play" class="play" type="button" aria-pressed="false" disabled>Play</button>
+        <div class="speeds" role="group" aria-label="Playback speed">
+          <button type="button" data-speed="1" aria-pressed="true">1×</button>
+          <button type="button" data-speed="5" aria-pressed="false">5×</button>
+          <button type="button" data-speed="15" aria-pressed="false">15×</button>
+          <button type="button" data-speed="60" aria-pressed="false">60×</button>
+        </div>
+      </div>
+      <div class="clock-block">
+        <time id="clock">12:00</time>
+        <span>UTC</span>
+      </div>
+    </div>
+    <div class="dock-row scrub-row">
+      <label class="scrub">
+        <span class="sr">Time of day, UTC</span>
+        <input id="scrub" type="range" min="0" max="1439" value="720" step="1" disabled>
+      </label>
+      <label class="check"><input id="arcs" type="checkbox" checked> Route arcs</label>
+      <label class="check"><input id="labels" type="checkbox" checked> Labels</label>
+    </div>
+    <div class="dock-row meta-row">
+      <ul class="legend">
+        <li><i class="swatch on"></i>On time</li>
+        <li><i class="swatch delay"></i>Delayed</li>
+        <li><i class="swatch cancel"></i>Cancelled</li>
+        <li><i class="swatch divert"></i>Diverted</li>
+        <li><i class="swatch reroute"></i>Rerouted</li>
+      </ul>
+      <p id="sample-note" class="sample-note"></p>
+    </div>
+  </footer>
+
+  <div id="tip" class="tip" hidden></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO" crossorigin="anonymous"></script>
+  <script src="app.js"></script>
+</body>
+</html>

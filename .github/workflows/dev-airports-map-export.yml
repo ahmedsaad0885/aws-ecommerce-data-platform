@@ -1,0 +1,141 @@
+# Run the map export Glue job. This file does not apply infrastructure.
+# pull_request prints the job name and does not call AWS.
+# A run starts only from workflow_dispatch on main after typing
+# export-dev-airports-map.
+name: Dev airports map export
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type export-dev-airports-map to run the export job and refresh /data/*. Any other value does not start it."
+        required: true
+        default: plan
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-airports-map-export-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dry-run:
+    name: dry-run airports map export
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.confirm != 'export-dev-airports-map')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Show the command without starting a job
+        run: |
+          echo "Dry run. This workflow does not start a Glue job from a pull request."
+          echo "Job name: ecom-737334244495-dev-airports-map-export"
+          echo "Region: eu-north-1"
+          echo "Account: 737334244495"
+          echo "Workers: 2 G.1X. The saved job is already sized. This run does not override it."
+          echo "After the map apply is on main, run this workflow from main and type export-dev-airports-map."
+
+  reject-off-main:
+    name: refuse export off main
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'export-dev-airports-map' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse
+        run: |
+          echo "Refusing to start the Glue job from ${{ github.ref }}."
+          echo "Run Dev airports map export from the main branch and type export-dev-airports-map."
+          exit 1
+
+  export:
+    name: export airports map
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'export-dev-airports-map' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      AWS_EC2_METADATA_DISABLED: "true"
+      TF_IN_AUTOMATION: "true"
+      JOB_NAME: ecom-737334244495-dev-airports-map-export
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: "1.17.1"
+          terraform_wrapper: false
+
+      - name: Require AWS access key secrets
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          if [ -z "${AWS_ACCESS_KEY_ID}" ] || [ -z "${AWS_SECRET_ACCESS_KEY}" ]; then
+            echo "::error::Repo secrets AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY must both be set."
+            exit 1
+          fi
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: eu-north-1
+          allowed-account-ids: "737334244495"
+          force-skip-oidc: "true"
+          disable-retry: "true"
+          output-credentials: "false"
+
+      - name: Read the distribution id
+        id: map
+        run: |
+          set -euo pipefail
+          terraform -chdir=infra/airports-map init -input=false -reconfigure -backend-config=envs/dev/backend.hcl
+          DIST="$(terraform -chdir=infra/airports-map output -raw distribution_id)"
+          URL="$(terraform -chdir=infra/airports-map output -raw cloudfront_url)"
+          if [ -z "${DIST}" ] || [ "${DIST}" = "null" ]; then
+            echo "No distribution id. Run Dev airports map on main and type apply-dev-airports-map first."
+            exit 1
+          fi
+          echo "distribution_id=${DIST}" >> "$GITHUB_OUTPUT"
+          echo "cloudfront_url=${URL}" >> "$GITHUB_OUTPUT"
+          echo "Distribution ${DIST}"
+          echo "CloudFront URL: ${URL}"
+
+      - name: Start the export and wait for SUCCEEDED
+        run: |
+          set -euo pipefail
+          run_id="$(aws glue start-job-run \
+            --job-name "$JOB_NAME" \
+            --arguments '{"--lake_bucket":"ecom-737334244495-dev-lake","--map_bucket":"ecom-737334244495-dev-airports-map"}' \
+            --query JobRunId --output text)"
+          echo "Started ${JOB_NAME} run ${run_id}"
+          deadline=$((SECONDS + 2100))
+          state="STARTING"
+          while true; do
+            state="$(aws glue get-job-run --job-name "$JOB_NAME" --run-id "$run_id" --query 'JobRun.JobRunState' --output text)"
+            echo "state=${state}"
+            case "$state" in
+              SUCCEEDED|FAILED|TIMEOUT|STOPPED|ERROR) break ;;
+            esac
+            if (( SECONDS > deadline )); then
+              echo "Timed out waiting for ${run_id}. Last state: ${state}"
+              aws glue get-job-run --job-name "$JOB_NAME" --run-id "$run_id" \
+                --query 'JobRun.{State:JobRunState,ExecutionTime:ExecutionTime,DPUSeconds:DPUSeconds,Error:ErrorMessage}' \
+                --output json
+              exit 1
+            fi
+            sleep 20
+          done
+          aws glue get-job-run --job-name "$JOB_NAME" --run-id "$run_id" \
+            --query 'JobRun.{State:JobRunState,ExecutionTime:ExecutionTime,DPUSeconds:DPUSeconds,Error:ErrorMessage,Started:StartedOn,Completed:CompletedOn}' \
+            --output json
+          echo "ExecutionTime is seconds. DPUSeconds is workers times seconds. Multiply DPUSeconds by 0.44 and divide by 3600 for the dollar estimate."
+          if [[ "$state" != "SUCCEEDED" ]]; then
+            echo "Glue run ${run_id} finished ${state}. Logs are in CloudWatch log group /aws-glue/jobs, in eu-north-1."
+            exit 1
+          fi
+          echo "Glue run ${run_id} SUCCEEDED."
+          aws cloudfront create-invalidation \
+            --distribution-id "${{ steps.map.outputs.distribution_id }}" \
+            --paths "/data/*"
+          echo "CloudFront URL: ${{ steps.map.outputs.cloudfront_url }}"
