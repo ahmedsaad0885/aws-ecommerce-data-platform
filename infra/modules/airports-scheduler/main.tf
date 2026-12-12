@@ -1,8 +1,8 @@
 # Daily airport pipeline. A Python shell job writes one raw day. A Step
 # Functions state machine then runs the existing mega gold job for that same
-# day. EventBridge Scheduler can start the state machine at 02:00 UTC. The
-# schedule is created DISABLED unless schedule_enabled is true.
-# No crawler and no trigger.
+# day. EventBridge Scheduler can start the state machine at 00:00 UTC
+# (02:00 Africa/Cairo). The schedule is created DISABLED unless
+# schedule_enabled is true. No crawler and no trigger.
 
 variable "name" {
   description = "Name prefix including environment, for example ecom-737334244495-dev."
@@ -434,8 +434,8 @@ resource "aws_iam_role_policy" "scheduler" {
 
 resource "aws_scheduler_schedule" "daily" {
   name                         = local.schedule_name
-  description                  = "02:00 UTC airport day. Disabled unless schedule_enabled is true."
-  schedule_expression          = "cron(0 2 * * ? *)"
+  description                  = "00:00 UTC airport day (02:00 Africa/Cairo). Disabled unless schedule_enabled is true."
+  schedule_expression          = "cron(0 0 * * ? *)"
   schedule_expression_timezone = "UTC"
   state                        = var.schedule_enabled ? "ENABLED" : "DISABLED"
 
@@ -486,6 +486,6 @@ output "schedule_state" {
 }
 
 output "schedule_expression" {
-  description = "Cron expression. 02:00 UTC is 04:00 in Africa/Cairo."
+  description = "Cron expression. 00:00 UTC is 02:00 in Africa/Cairo."
   value       = aws_scheduler_schedule.daily.schedule_expression
 }

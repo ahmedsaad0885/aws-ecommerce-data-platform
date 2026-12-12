@@ -225,3 +225,8 @@ def test_state_machine_sends_one_resolved_date_to_both_jobs():
         "ecom-737334244495-dev-airports-mega-gold"
     )
     assert parsed["States"]["BuildGoldDay"]["Parameters"]["Arguments"]["--start_date.$"] == "$.operating_date"
+    module = (ROOT / "infra" / "modules" / "airports-scheduler" / "main.tf").read_text(encoding="utf-8")
+    assert 'schedule_expression          = "cron(0 0 * * ? *)"' in module
+    assert "schedule_enabled" in module
+    assert 'var.schedule_enabled ? "ENABLED" : "DISABLED"' in module
+    assert "cron(0 2 * * ? *)" not in module

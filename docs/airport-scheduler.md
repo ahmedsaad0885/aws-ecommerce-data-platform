@@ -10,7 +10,7 @@ The raw files and the gold job are already described in [airport-landing.md](air
 
 **Yesterday UTC** is the day before today's UTC date. The generator job uses that when you start the job itself with `--operating_date auto` or you omit the argument. The state machine does not pass the word `auto`. It picks a date first and hands that exact string to both jobs.
 
-**Execution start time** is the UTC timestamp Step Functions records when a run begins, for example `2026-12-13T02:00:04.120Z`. The state machine takes the characters before `T`. At 02:00 UTC that date is the new UTC day, not yesterday. A schedule that fires at 02:00 UTC on 13 December therefore builds 13 December.
+**Execution start time** is the UTC timestamp Step Functions records when a run begins, for example `2026-12-13T00:00:04.120Z`. The state machine takes the characters before `T`. At 00:00 UTC that date is the new UTC day, not yesterday. A schedule that fires at 00:00 UTC on 13 December therefore builds 13 December.
 
 **AWS Glue** runs a saved program and then turns the computers off. This pipeline uses two jobs.
 
@@ -22,7 +22,7 @@ The **gold job** is the one that already exists, `ecom-737334244495-dev-airports
 
 **`.sync`** means the state does not finish when Glue accepts the job. It finishes when that job run succeeds or fails. The resource is `arn:aws:states:::glue:startJobRun.sync`. Step Functions polls `glue:GetJobRun`. It can also hear the completion event. Either way, the next state does not start until the first job is done.
 
-**Amazon EventBridge Scheduler** is a clock. It starts the state machine. It is not the EventBridge bus in the streaming module, and it is not an EventBridge rule with a schedule expression. Scheduler is the service AWS gives you for cron, including a disabled state and a retry policy on the start call. The schedule name is `ecom-737334244495-dev-airports-daily`. The expression is `cron(0 2 * * ? *)`, which is 02:00 UTC every day. 02:00 UTC is 04:00 in Africa/Cairo. The flexible window is off, so it does not slide the start by a few minutes.
+**Amazon EventBridge Scheduler** is a clock. It starts the state machine. It is not the EventBridge bus in the streaming module, and it is not an EventBridge rule with a schedule expression. Scheduler is the service AWS gives you for cron, including a disabled state and a retry policy on the start call. The schedule name is `ecom-737334244495-dev-airports-daily`. The expression is `cron(0 0 * * ? *)`, which is 00:00 UTC every day. 00:00 UTC is 02:00 in Africa/Cairo. The flexible window is off, so it does not slide the start by a few minutes.
 
 **DISABLED** means the schedule exists and does not fire. Terraform creates it that way. `schedule_enabled` defaults to false. You turn it on later with the same workflow.
 
@@ -140,6 +140,6 @@ When one manual execution looks right:
 2. Type `apply-dev-airports-scheduler`.
 3. Set `schedule_enabled` to `true`.
 
-That updates the schedule from `DISABLED` to `ENABLED`. The next 02:00 UTC start sends `{}`, so the state machine uses that execution's UTC date for both jobs.
+That updates the schedule from `DISABLED` to `ENABLED`. The next 00:00 UTC start (02:00 Cairo) sends `{}`, so the state machine uses that execution's UTC date for both jobs.
 
 To pause it again, run the same workflow with `schedule_enabled` false. The resources stay. The clock stops.

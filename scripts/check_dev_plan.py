@@ -148,6 +148,12 @@ RAW_AIRPORT_EVENT_TABLES = (
 RAW_AIRPORT_EVENT_ADDRESSES = {
     f'module.analytics[0].aws_glue_catalog_table.this["{name}"]' for name in RAW_AIRPORT_EVENT_TABLES
 }
+# The mega gold library zip includes airports_gold.py. A scheduler change that
+# widens the one-day window updates that object in place. The role stays put.
+AIRPORT_GLUE_ARTIFACTS = {
+    f"{AIRPORT_GLUE_PREFIX}aws_s3_object.script",
+    f"{AIRPORT_GLUE_PREFIX}aws_s3_object.library",
+}
 SCHEDULER_PREFIX = "module.airports_scheduler[0]."
 SCHEDULER_MANAGED = {
     f"{SCHEDULER_PREFIX}aws_iam_role.generate": "aws_iam_role",
@@ -374,6 +380,10 @@ def _airport_scheduler_violations(changes: list) -> list[str]:
             continue
         if address in projection:
             if actions not in _PROJECTION_ACTIONS:
+                found.append(f"{address} actions {actions} are outside the airport scheduler apply")
+            continue
+        if address in AIRPORT_GLUE_ARTIFACTS:
+            if actions not in _EVENT_UPDATE_ACTIONS:
                 found.append(f"{address} actions {actions} are outside the airport scheduler apply")
             continue
         if actions not in _UNCHANGED_ACTIONS:
@@ -768,6 +778,35 @@ def self_test() -> list[str]:
     scheduler_flagged = violations(scheduler_plan, require_airports_scheduler=True, raw=bucket)
     if scheduler_flagged:
         errors.append("airport scheduler plan was rejected: " + "; ".join(scheduler_flagged))
+    library_update = {
+        "resource_changes": list(scheduler_plan["resource_changes"])
+        + [
+            _change(
+                f"{AIRPORT_GLUE_PREFIX}aws_s3_object.library",
+                "managed",
+                "aws_s3_object",
+                ["update"],
+            )
+        ]
+    }
+    if violations(library_update, require_airports_scheduler=True, raw=bucket):
+        errors.append("airport scheduler apply rejected an in-place gold library update")
+    if not violations(
+        {
+            "resource_changes": list(scheduler_plan["resource_changes"])
+            + [
+                _change(
+                    f"{AIRPORT_GLUE_PREFIX}aws_iam_role.job",
+                    "managed",
+                    "aws_iam_role",
+                    ["update"],
+                )
+            ]
+        },
+        require_airports_scheduler=True,
+        raw=bucket,
+    ):
+        errors.append("airport scheduler apply allowed an airport Glue role update")
     if not violations(
         {
             "resource_changes": list(scheduler_plan["resource_changes"])

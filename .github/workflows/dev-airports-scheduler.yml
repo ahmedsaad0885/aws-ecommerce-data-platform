@@ -18,7 +18,7 @@ on:
         default: plan
         type: string
       schedule_enabled:
-        description: "true enables the 02:00 UTC schedule. false leaves it DISABLED."
+        description: "true enables the 00:00 UTC schedule (02:00 Cairo). false leaves it DISABLED."
         required: true
         default: "false"
         type: choice

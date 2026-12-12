@@ -744,7 +744,7 @@ def check_airport_scheduler_workflows() -> list[str]:
         "pythonshell",
         '"3.9"',
         "max_capacity = 1",
-        "cron(0 2 * * ? *)",
+        "cron(0 0 * * ? *)",
         'var.schedule_enabled ? "ENABLED" : "DISABLED"',
         "GENERATE_JOB_NAME",
         "GOLD_JOB_NAME",
