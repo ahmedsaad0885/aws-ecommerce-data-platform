@@ -1,0 +1,97 @@
+{
+  "Comment": "Generate one airport operating day, then build gold for that same date. The date is chosen before either Glue job starts, so both jobs receive the same YYYY-MM-DD.",
+  "StartAt": "ResolveOperatingDate",
+  "States": {
+    "ResolveOperatingDate": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {
+              "Variable": "$.operating_date",
+              "IsPresent": true
+            },
+            {
+              "Variable": "$.operating_date",
+              "StringMatches": "20??-??-??"
+            }
+          ],
+          "Next": "UseInputDate"
+        }
+      ],
+      "Default": "UseExecutionDate"
+    },
+    "UseInputDate": {
+      "Type": "Pass",
+      "Comment": "The execution input named a calendar day. Both Glue jobs receive this exact string.",
+      "Parameters": {
+        "operating_date.$": "$.operating_date"
+      },
+      "Next": "GenerateRawDay"
+    },
+    "UseExecutionDate": {
+      "Type": "Pass",
+      "Comment": "No YYYY-MM-DD was passed (omitted or auto). Use the UTC calendar date of this execution. That is States.ArrayGetItem(States.StringSplit($$.Execution.StartTime, 'T'), 0). A direct run of the generator with auto still means yesterday UTC. This state machine never passes the literal auto, because it cannot read the generator's clock back out of Glue.",
+      "Parameters": {
+        "operating_date.$": "States.ArrayGetItem(States.StringSplit($$.Execution.StartTime, 'T'), 0)"
+      },
+      "Next": "GenerateRawDay"
+    },
+    "GenerateRawDay": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {
+        "JobName": "GENERATE_JOB_NAME",
+        "Arguments": {
+          "--operating_date.$": "$.operating_date"
+        }
+      },
+      "ResultPath": "$.generate",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Glue.ConcurrentRunsExceededException",
+            "Glue.InternalServiceException",
+            "Glue.OperationTimeoutException",
+            "Glue.ResourceNumberLimitExceededException",
+            "States.Timeout"
+          ],
+          "IntervalSeconds": 60,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Next": "BuildGoldDay"
+    },
+    "BuildGoldDay": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {
+        "JobName": "GOLD_JOB_NAME",
+        "WorkerType": "G.1X",
+        "NumberOfWorkers": 5,
+        "Arguments": {
+          "--start_date.$": "$.operating_date",
+          "--days": "1",
+          "--skew_mode": "aqe"
+        }
+      },
+      "ResultPath": "$.gold",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Glue.ConcurrentRunsExceededException",
+            "Glue.InternalServiceException",
+            "Glue.OperationTimeoutException",
+            "Glue.ResourceNumberLimitExceededException",
+            "States.Timeout"
+          ],
+          "IntervalSeconds": 60,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "End": true
+    }
+  }
+}

@@ -116,7 +116,12 @@ TABLE_FIELDS = {
 
 
 def operating_dates(start_text: str, days_text: str) -> list[str]:
-    """Dates the job will read and overwrite, inclusive of the start date."""
+    """Dates the job will read and overwrite, inclusive of the start date.
+
+    A run of more than one day stays inside 2026-04-01 through 2026-05-30.
+    One day (``days`` is 1) may be any operating date on or after 2026-04-01,
+    which is what the daily scheduler passes.
+    """
     try:
         start = datetime.strptime(start_text, "%Y-%m-%d").date()
     except ValueError as exc:
@@ -131,7 +136,7 @@ def operating_dates(start_text: str, days_text: str) -> list[str]:
     dates = []
     for offset in range(days):
         day = start + timedelta(days=offset)
-        if day < HORIZON_START or day > horizon_end:
+        if day < HORIZON_START or (day > horizon_end and days != 1):
             raise ValueError(
                 f"{day.isoformat()} is outside {HORIZON_START.isoformat()}..{horizon_end.isoformat()}"
             )

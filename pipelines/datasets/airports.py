@@ -106,13 +106,36 @@ AIRPORT_SCALES: dict[str, AirportParams] = {
 # One shard may emit at most this many rows. The id is
 # ``day_index * BLOCK + seq`` (seq starts at 1), so two days never share an id.
 # Flight and fuel ids stay inside 8 digits at day 59. Passenger event ids use
-# 9 digits. Passenger ids use 8 digits.
+# 9 digits. Passenger ids use 8 digits. A later rolling day keeps the same
+# zero-padding and grows only the digits it needs, up to ``_ID_DIGITS``.
 FLIGHT_EVENT_BLOCK = 200_000
 FUEL_EVENT_BLOCK = 50_000
 PASSENGER_EVENT_BLOCK = 3_000_000
 PASSENGER_ID_BLOCK = 800_000
 PART_BYTES = 128 * 1024 * 1024
 _MIN_FLIGHTS_PER_SHARD = 4
+# Day index 0 is the preset start. 3659 is ten years of operating days.
+ROLLING_DAY_INDEX_MAX = 3659
+_ID_DIGITS = 12
+
+
+def day_index_for_date(params: AirportParams, text: str) -> int:
+    """Zero-based day from ``params.start`` for one operating date.
+
+    Dates inside the preset horizon keep the indexes the 60-day run uses.
+    A later date is allowed through ``ROLLING_DAY_INDEX_MAX``. A date before
+    the start is rejected.
+    """
+    try:
+        day = datetime.strptime(text, "%Y-%m-%d").date()
+    except ValueError as exc:
+        raise ValueError(f"date must be YYYY-MM-DD, got {text!r}") from exc
+    start = parse_ts(params.start).date()
+    index = (day - start).days
+    if index < 0 or index > ROLLING_DAY_INDEX_MAX:
+        last = start + timedelta(days=ROLLING_DAY_INDEX_MAX)
+        raise ValueError(f"{text} is outside {start.isoformat()}..{last.isoformat()}")
+    return index
 
 
 def airport_params(scale: str, seed: int | None = None) -> AirportParams:
@@ -1057,10 +1080,10 @@ def _stamp(
 ) -> list[dict]:
     """Sort by time and sequence, then assign zero-padded ids in that order."""
     records.sort(key=lambda record: (record["occurred_at"], record["_seq"]))
-    limit = 10**width
+    limit = 10**_ID_DIGITS
     for number, record in enumerate(records, start=first):
         if number >= limit:
-            raise RuntimeError(f"{prefix} id {number} does not fit in {width} digits")
+            raise RuntimeError(f"{prefix} id {number} does not fit in {_ID_DIGITS} digits")
         record["event_id"] = f"{prefix}_{number:0{width}d}"
         del record["_seq"]
     return records
@@ -1585,10 +1608,13 @@ def write_partitioned_airports(
     """Write hive-style day partitions.
 
     ``day_index`` None writes every day in the horizon. Pass one index to
-    write that day alone. The bytes under ``dt=`` match either way.
+    write that day alone. The bytes under ``dt=`` match either way. An index
+    past ``params.days`` is one later operating day. It does not change the
+    bytes of any day inside the horizon.
 
     ``params.days`` is the full horizon, not the number of days this call
     writes. The last day of the horizon owns the next morning's weather.
+    A later day does not.
     """
     if params.flights_per_day < _MIN_FLIGHTS_PER_SHARD:
         raise ValueError(
@@ -1602,8 +1628,8 @@ def write_partitioned_airports(
         raise ValueError("part_bytes must be positive")
     if reference_only and skip_reference:
         raise ValueError("reference-only and skip-reference cannot be combined")
-    if day_index is not None and (day_index < 0 or day_index >= params.days):
-        raise ValueError(f"day_index {day_index} is outside 0..{params.days - 1}")
+    if day_index is not None and (day_index < 0 or day_index > ROLLING_DAY_INDEX_MAX):
+        raise ValueError(f"day_index {day_index} is outside 0..{ROLLING_DAY_INDEX_MAX}")
     directory.mkdir(parents=True, exist_ok=True)
     airports = _network_for(params)
     routes = _routes(airports)
@@ -1877,16 +1903,30 @@ def _owned_weather(
     return owned
 
 
+def _horizon_for(params: AirportParams, day_index: int) -> int:
+    """Days the weather and neighbor drafts treat as the closed horizon.
+
+    Inside the preset this is ``params.days``, so the last preset day still
+    owns the next morning. A rolling day uses a window one day past itself
+    and is not that last day.
+    """
+    if day_index < params.days:
+        return params.days
+    return day_index + 2
+
+
 def _prepare_flights(
     params: AirportParams,
     day_index: int,
     airports: tuple[Airport, ...],
     routes: dict[str, list[tuple[Airport, Decimal, int]]],
     weather_index: dict[tuple[str, str], dict],
+    horizon: int | None = None,
 ) -> list[Flight]:
     start = parse_ts(params.start)
+    limit = params.days if horizon is None else horizon
     for neighbor in (day_index - 1, day_index + 1):
-        if neighbor < 0 or neighbor >= params.days:
+        if neighbor < 0 or neighbor >= limit:
             continue
         drafted = _draft_flights(
             _seed_rng(params.seed, "flights", neighbor),
@@ -1937,16 +1977,19 @@ def _write_one_day(
     scenarios: dict[str, int],
 ) -> tuple[int, int]:
     start = parse_ts(params.start)
-    begin, end = _weather_bounds(start, day_index, params.days)
+    horizon = _horizon_for(params, day_index)
+    begin, end = _weather_bounds(start, day_index, horizon)
     weather_index = _walk_reports(params.seed, start, airports, begin, end)
-    flights = _prepare_flights(params, day_index, airports, routes, weather_index)
+    flights = _prepare_flights(
+        params, day_index, airports, routes, weather_index, horizon
+    )
     waits, repositions = _assign_fixed_fleet(
         flights, templates, start + timedelta(days=day_index), weather_index, airports
     )
     for flight in flights:
         scenarios[flight.scenario] = scenarios.get(flight.scenario, 0) + 1
     date = _shard_date(params, day_index)
-    weather_rows = _owned_weather(weather_index, start, day_index, params.days)
+    weather_rows = _owned_weather(weather_index, start, day_index, horizon)
     _write_rows(directory, "weather_reports", date, weather_rows, part_bytes, counts, byte_counts, files)
     flight_events = _flight_events(
         flights,
@@ -2036,8 +2079,10 @@ def _stream_passengers(
         def _numbered():
             number = first
             for record in spill.iter_sorted():
-                if number >= 10**9:
-                    raise RuntimeError(f"passenger event id {number} does not fit in 9 digits")
+                if number >= 10**_ID_DIGITS:
+                    raise RuntimeError(
+                        f"passenger event id {number} does not fit in {_ID_DIGITS} digits"
+                    )
                 record["event_id"] = f"pev_{number:09d}"
                 del record["_seq"]
                 number += 1

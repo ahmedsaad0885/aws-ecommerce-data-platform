@@ -91,9 +91,9 @@ def landing_dates(start_text: str, days_text: str) -> list[str]:
     """Operating days to land, inclusive of the start date.
 
     ``days`` is how many dates to upload. It is not the generator horizon.
-    The generator always uses the mega preset of 60 days from 2026-04-01.
-    Every returned date has to fall inside that horizon or the day command
-    cannot build it and Athena will not project it.
+    The generator uses the mega preset from 2026-04-01. A multi-day run stays
+    inside the original 60 days, through 2026-05-30. One date (``days`` is 1)
+    may be any operating day on or after 2026-04-01.
     """
     try:
         start = datetime.strptime(start_text, "%Y-%m-%d").date()
@@ -109,7 +109,7 @@ def landing_dates(start_text: str, days_text: str) -> list[str]:
     dates = []
     for offset in range(days):
         day = start + timedelta(days=offset)
-        if day < HORIZON_START or day > horizon_end:
+        if day < HORIZON_START or (day > horizon_end and days != 1):
             raise ValueError(
                 f"{day.isoformat()} is outside {HORIZON_START.isoformat()}..{horizon_end.isoformat()}"
             )

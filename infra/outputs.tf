@@ -73,6 +73,21 @@ output "airports_glue_workers" {
   value       = var.enable_airport_glue_job ? module.glue_airports[0].number_of_workers : null
 }
 
+output "airports_generate_job_name" {
+  description = "Python shell job that writes one raw airport day. Null when the scheduler is off."
+  value       = var.enable_airport_scheduler ? module.airports_scheduler[0].generate_job_name : null
+}
+
+output "airports_daily_state_machine_arn" {
+  description = "State machine for one airport day. Null when the scheduler is off."
+  value       = var.enable_airport_scheduler ? module.airports_scheduler[0].state_machine_arn : null
+}
+
+output "airports_daily_schedule_state" {
+  description = "ENABLED or DISABLED. Null when the scheduler module is off."
+  value       = var.enable_airport_scheduler ? module.airports_scheduler[0].schedule_state : null
+}
+
 output "gold_orders_script_location" {
   description = "S3 URI of the gold-orders Glue entry script."
   value       = var.enable_glue_jobs ? module.glue_jobs[0].script_location : null

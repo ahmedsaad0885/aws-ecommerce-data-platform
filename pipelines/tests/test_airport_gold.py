@@ -214,6 +214,14 @@ def test_sixty_day_paths_are_separate_and_inside_the_horizon():
         assert len(joined.encode("utf-8")) > gold.S3_KEY_MAX_BYTES
 
 
+def test_one_later_day_is_a_valid_gold_window():
+    assert gold.operating_dates("2026-06-01", "1") == ["2026-06-01"]
+    with pytest.raises(ValueError):
+        gold.operating_dates("2026-06-01", "2")
+    with pytest.raises(ValueError):
+        gold.operating_dates("2026-03-31", "1")
+
+
 def test_date_window_rejects_a_day_past_the_horizon():
     assert gold.operating_dates("2026-04-01", "1") == ["2026-04-01"]
     assert gold.operating_dates("2026-04-01", "60")[-1] == "2026-05-30"
@@ -306,7 +314,7 @@ def test_catalog_columns_match_the_transform_fields():
         assert table["prefix"] == prefix
         assert table["format"] == "parquet"
         assert table["projection"]["column"] == "flight_date"
-        assert table["projection"]["range"] == "2026-04-01,2026-05-30"
+        assert table["projection"]["range"] == "2026-04-01,NOW+1DAY"
         assert table["projection"]["template_suffix"] == "flight_date=${flight_date}/"
         assert [(key["name"], key["type"]) for key in table["partition_keys"]] == [("flight_date", "string")]
 

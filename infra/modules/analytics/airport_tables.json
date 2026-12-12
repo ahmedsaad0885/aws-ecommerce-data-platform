@@ -5,7 +5,7 @@
     "projection": {
       "column": "dt",
       "format": "yyyy-MM-dd",
-      "range": "2026-04-01,2026-05-30",
+      "range": "2026-04-01,NOW+1DAY",
       "interval": "1",
       "interval_unit": "DAYS",
       "template_suffix": "dt=${dt}/"
@@ -86,7 +86,7 @@
     "projection": {
       "column": "dt",
       "format": "yyyy-MM-dd",
-      "range": "2026-04-01,2026-05-30",
+      "range": "2026-04-01,NOW+1DAY",
       "interval": "1",
       "interval_unit": "DAYS",
       "template_suffix": "dt=${dt}/"
@@ -217,7 +217,7 @@
     "projection": {
       "column": "dt",
       "format": "yyyy-MM-dd",
-      "range": "2026-04-01,2026-05-30",
+      "range": "2026-04-01,NOW+1DAY",
       "interval": "1",
       "interval_unit": "DAYS",
       "template_suffix": "dt=${dt}/"
@@ -443,7 +443,7 @@
     "projection": {
       "column": "dt",
       "format": "yyyy-MM-dd",
-      "range": "2026-04-01,2026-05-30",
+      "range": "2026-04-01,NOW+1DAY",
       "interval": "1",
       "interval_unit": "DAYS",
       "template_suffix": "dt=${dt}/"
