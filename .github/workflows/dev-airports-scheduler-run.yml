@@ -1,0 +1,130 @@
+# Start one execution of the airport daily state machine. This file does not
+# run Terraform and it does not call aws s3. pull_request prints the state
+# machine name and does not call AWS. A run starts only from workflow_dispatch
+# on main after typing start-dev-airports-daily.
+name: Dev airports scheduler run
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type start-dev-airports-daily to start one execution and wait for it. Any other value does not start it."
+        required: true
+        default: plan
+        type: string
+      operating_date:
+        description: "YYYY-MM-DD passed to both Glue jobs. Leave empty to use the execution's UTC date."
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-airports-scheduler-run-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dry-run:
+    name: dry-run airports daily start
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.confirm != 'start-dev-airports-daily')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Show the command without starting an execution
+        run: |
+          echo "Dry run. This workflow does not start a state machine from a pull request."
+          echo "State machine: ecom-737334244495-dev-airports-daily-pipeline"
+          echo "Region: eu-north-1"
+          echo "Account: 737334244495"
+          echo "An empty operating_date uses the execution UTC date."
+          echo "After the scheduler apply is on main, run this workflow from main and type start-dev-airports-daily."
+
+  reject-off-main:
+    name: refuse start off main
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'start-dev-airports-daily' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse
+        run: |
+          echo "Refusing to start the state machine from ${{ github.ref }}."
+          echo "Run Dev airports scheduler run from the main branch and type start-dev-airports-daily."
+          exit 1
+
+  start:
+    name: start airports daily pipeline
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'start-dev-airports-daily' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      AWS_EC2_METADATA_DISABLED: "true"
+      STATE_MACHINE_ARN: arn:aws:states:eu-north-1:737334244495:stateMachine:ecom-737334244495-dev-airports-daily-pipeline
+      OPERATING_DATE: ${{ github.event.inputs.operating_date }}
+    steps:
+      - name: Require AWS access key secrets
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          if [ -z "${AWS_ACCESS_KEY_ID}" ] || [ -z "${AWS_SECRET_ACCESS_KEY}" ]; then
+            echo "::error::Repo secrets AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY must both be set."
+            exit 1
+          fi
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: eu-north-1
+          allowed-account-ids: "737334244495"
+          force-skip-oidc: "true"
+          disable-retry: "true"
+          output-credentials: "false"
+
+      - name: Start one execution and wait for a terminal state
+        run: |
+          set -euo pipefail
+          if [[ -z "${OPERATING_DATE}" ]]; then
+            input='{}'
+          elif [[ "$OPERATING_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+            input="$(printf '{"operating_date":"%s"}' "$OPERATING_DATE")"
+          else
+            echo "operating_date must be empty or YYYY-MM-DD, got ${OPERATING_DATE}"
+            exit 1
+          fi
+          exec_arn="$(aws stepfunctions start-execution \
+            --state-machine-arn "$STATE_MACHINE_ARN" \
+            --input "$input" \
+            --query executionArn --output text)"
+          echo "Started ${exec_arn}"
+          echo "input=${input}"
+          deadline=$((SECONDS + 8400))
+          status="RUNNING"
+          while true; do
+            status="$(aws stepfunctions describe-execution --execution-arn "$exec_arn" --query status --output text)"
+            echo "status=${status}"
+            case "$status" in
+              SUCCEEDED|FAILED|TIMED_OUT|ABORTED) break ;;
+            esac
+            if (( SECONDS > deadline )); then
+              echo "Timed out waiting for ${exec_arn}. Last status: ${status}"
+              aws stepfunctions describe-execution --execution-arn "$exec_arn" \
+                --query '{status:status,start:startDate,stop:stopDate,error:error,cause:cause}' \
+                --output json
+              exit 1
+            fi
+            sleep 20
+          done
+          aws stepfunctions describe-execution --execution-arn "$exec_arn" \
+            --query '{status:status,start:startDate,stop:stopDate,error:error,cause:cause}' \
+            --output json
+          echo "Generator logs: CloudWatch log group /aws-glue/python-jobs/output in eu-north-1."
+          echo "Gold logs: CloudWatch log group /aws-glue/jobs in eu-north-1."
+          echo "State machine logs: CloudWatch log group /aws/vendedlogs/states/ecom-737334244495-dev-airports-daily-pipeline in eu-north-1."
+          if [[ "$status" != "SUCCEEDED" ]]; then
+            echo "Execution ${exec_arn} finished ${status}."
+            exit 1
+          fi
+          echo "Execution ${exec_arn} SUCCEEDED."

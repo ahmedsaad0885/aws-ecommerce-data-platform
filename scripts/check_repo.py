@@ -89,6 +89,12 @@ REQUIRED = [
     "pipelines/glue_airports.py",
     "pipelines/glue_airports_main.py",
     "docs/airport-mega-job.md",
+    "docs/airport-scheduler.md",
+    "pipelines/glue_airports_generate_day.py",
+    "infra/modules/airports-scheduler/main.tf",
+    "infra/modules/airports-scheduler/daily.asl.json",
+    ".github/workflows/dev-airports-scheduler.yml",
+    ".github/workflows/dev-airports-scheduler-run.yml",
     ".github/workflows/dev-glue-job.yml",
     ".github/workflows/dev-glue-job-run.yml",
     ".github/workflows/dev-airports-glue.yml",
@@ -187,6 +193,8 @@ DEV_TFVARS = {
     "enable_glue_jobs": "true",
     "enable_airport_glue_job": "true",
     "airport_glue_workers": "5",
+    "enable_airport_scheduler": "false",
+    "schedule_enabled": "false",
     "athena_bytes_scanned_cutoff_per_query": "10485760",
     "airport_bytes_scanned_cutoff_per_query": "5368709120",
     "enable_relational": "false",
@@ -669,6 +677,117 @@ def check_airport_glue_workflows() -> list[str]:
     return errors
 
 
+def check_airport_scheduler_workflows() -> list[str]:
+    errors = []
+    apply_path = ROOT / ".github/workflows/dev-airports-scheduler.yml"
+    run_path = ROOT / ".github/workflows/dev-airports-scheduler-run.yml"
+    module_path = ROOT / "infra/modules/airports-scheduler/main.tf"
+    asl_path = ROOT / "infra/modules/airports-scheduler/daily.asl.json"
+    if not apply_path.is_file() or not run_path.is_file() or not module_path.is_file() or not asl_path.is_file():
+        return ["airport scheduler workflows are missing"]
+    apply = apply_path.read_text(encoding="utf-8")
+    run = run_path.read_text(encoding="utf-8")
+    module = module_path.read_text(encoding="utf-8")
+    asl = asl_path.read_text(encoding="utf-8")
+    for label, text in (("dev-airports-scheduler", apply), ("dev-airports-scheduler-run", run)):
+        for banned in ("id-token:", "role-to-assume", "\npush:", "aws s3 ", "--expected-bucket-owner"):
+            if banned in text:
+                errors.append(f"{label} workflow contains {banned.strip()!r}")
+        for required in (
+            "workflow_dispatch:",
+            "force-skip-oidc",
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SECRET_ACCESS_KEY",
+            "eu-north-1",
+            "737334244495",
+            "refs/heads/main",
+        ):
+            if required not in text:
+                errors.append(f"{label} workflow is missing {required}")
+    for required in (
+        "name: Dev airports scheduler",
+        "pull_request:",
+        "apply-dev-airports-scheduler",
+        "schedule_enabled",
+        "check_dev_plan.py",
+        "--require-airports-scheduler",
+        "enable_airport_scheduler=true",
+        "schedule_enabled=false",
+        "ecom-737334244495-dev-lake",
+        "ecom-737334244495-dev-airports-daily-pipeline",
+        "ecom-737334244495-dev-airports-generate-day",
+        "NOW+1DAY",
+        "if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'apply-dev-airports-scheduler' && github.ref != 'refs/heads/main'",
+        "if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'apply-dev-airports-scheduler' && github.ref == 'refs/heads/main'",
+    ):
+        if required not in apply:
+            errors.append(f"dev-airports-scheduler workflow is missing {required}")
+    if apply.count("terraform -chdir=infra apply") != 1:
+        errors.append("dev-airports-scheduler workflow must contain exactly one terraform apply")
+    if "terraform -chdir=infra apply" in run or "terraform apply" in run:
+        errors.append("dev-airports-scheduler-run workflow must not terraform apply")
+    if run.count("aws stepfunctions start-execution") != 1:
+        errors.append("dev-airports-scheduler-run workflow must contain exactly one start-execution")
+    for required in (
+        "name: Dev airports scheduler run",
+        "start-dev-airports-daily",
+        "ecom-737334244495-dev-airports-daily-pipeline",
+        "operating_date",
+        "SUCCEEDED",
+        "pull_request:",
+        "if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'start-dev-airports-daily' && github.ref != 'refs/heads/main'",
+        "if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'start-dev-airports-daily' && github.ref == 'refs/heads/main'",
+    ):
+        if required not in run:
+            errors.append(f"dev-airports-scheduler-run workflow is missing {required}")
+    for required in (
+        "pythonshell",
+        '"3.9"',
+        "max_capacity = 1",
+        "cron(0 0 * * ? *)",
+        'var.schedule_enabled ? "ENABLED" : "DISABLED"',
+        "GENERATE_JOB_NAME",
+        "GOLD_JOB_NAME",
+        "raw/airports/passenger_events/dt=*",
+        "raw/airports/flight_events/dt=*",
+        "raw/airports/fuel_records/dt=*",
+        "raw/airports/weather_reports/dt=*",
+    ):
+        if required not in module and required not in asl:
+            errors.append(f"airports-scheduler module is missing {required}")
+    if "States.ArrayGetItem(States.StringSplit($$.Execution.StartTime, 'T'), 0)" not in asl:
+        errors.append("state machine must resolve an omitted date from the execution start time")
+    if asl.count("arn:aws:states:::glue:startJobRun.sync") != 2:
+        errors.append("state machine must start exactly two Glue jobs with .sync")
+    if '"--start_date.$": "$.operating_date"' not in asl or '"--operating_date.$": "$.operating_date"' not in asl:
+        errors.append("both Glue jobs must receive the resolved operating_date")
+    if '"--days": "1"' not in asl or '"--skew_mode": "aqe"' not in asl:
+        errors.append("gold state must pass days 1 and skew_mode aqe")
+    if '"NumberOfWorkers": 5' not in asl or '"WorkerType": "G.1X"' not in asl:
+        errors.append("gold state must request 5 G.1X workers")
+    if 'resource "aws_glue_crawler"' in module or "aws_iam_openid_connect_provider" in module:
+        errors.append("airports-scheduler module must not declare a crawler or an OIDC provider")
+    if module.count('resource "aws_iam_role"') != 3:
+        errors.append("airports-scheduler module must declare exactly three IAM roles")
+    if module.count('resource "aws_glue_job"') != 1:
+        errors.append("airports-scheduler module must declare exactly one Glue job")
+    if module.count('resource "aws_sfn_state_machine"') != 1:
+        errors.append("airports-scheduler module must declare exactly one state machine")
+    if module.count('resource "aws_scheduler_schedule"') != 1:
+        errors.append("airports-scheduler module must declare exactly one schedule")
+    writing = _statement_block(module, "WriteOneDay")
+    if "s3:PutObject" not in writing or "s3:DeleteObject" not in writing:
+        errors.append("WriteOneDay must put and delete")
+    if "s3:*" in writing or "gold/" in writing or "raw/order-events" in writing or "reference/" in writing:
+        errors.append("WriteOneDay must stay on the four raw day prefixes")
+    listing = _statement_block(module, "ListOneDay")
+    if "s3:ListBucket" not in listing or "s3:prefix" not in listing:
+        errors.append("ListOneDay must be a prefix-scoped ListBucket")
+    if "s3:PutObject" in listing or "s3:DeleteObject" in listing:
+        errors.append("ListOneDay must not write")
+    return errors
+
+
 def check_glue_workflows() -> list[str]:
     errors = []
     apply_path = ROOT / ".github/workflows/dev-glue-job.yml"
@@ -866,6 +985,7 @@ def main() -> int:
         + check_airport_land_workflow()
         + check_glue_workflows()
         + check_airport_glue_workflows()
+        + check_airport_scheduler_workflows()
         + check_airport_workflow()
         + self_test_guards()
     )

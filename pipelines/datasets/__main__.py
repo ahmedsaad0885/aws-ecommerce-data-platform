@@ -14,7 +14,9 @@ the e-commerce preset. ``AIRPORT_DAYS``, ``AIRPORT_FLIGHTS_PER_DAY``, and
 
 The airport ``mega`` preset writes hive-style day partitions. Pass
 ``--day-index``, ``--date``, or ``--all-days``. ``--reference-only`` writes
-the shared airports, airlines, aircraft types, and tails.
+the shared airports, airlines, aircraft types, and tails. ``--date`` accepts
+any operating day on or after the preset start, including days after the
+original 60-day horizon. A day inside that horizon stays byte-identical.
 """
 
 from __future__ import annotations
@@ -23,17 +25,18 @@ import argparse
 import os
 import sys
 from dataclasses import replace
-from datetime import datetime, timedelta
 from pathlib import Path
 
 from pipelines.datasets.airports import (
     AIRPORT_SCALES,
+    ROLLING_DAY_INDEX_MAX,
     AirportParams,
     airport_params,
+    day_index_for_date,
     generate_airports,
     write_partitioned_airports,
 )
-from pipelines.datasets.common import parse_ts, repo_path, write_dataset
+from pipelines.datasets.common import repo_path, write_dataset
 from pipelines.datasets.ecom import EcomParams, ecom_params, generate_ecom
 
 
@@ -89,8 +92,15 @@ def _parser() -> argparse.ArgumentParser:
     airports.add_argument("--flights-per-day", type=int)
     airports.add_argument("--pax-per-flight", type=int)
     day = airports.add_mutually_exclusive_group()
-    day.add_argument("--day-index", type=int, help="Zero-based day inside the preset horizon.")
-    day.add_argument("--date", help="Calendar day inside the horizon, YYYY-MM-DD.")
+    day.add_argument(
+        "--day-index",
+        type=int,
+        help="Zero-based day from the preset start. Indexes past the horizon write that later day.",
+    )
+    day.add_argument(
+        "--date",
+        help="Operating day on or after the preset start, YYYY-MM-DD. Later days are allowed.",
+    )
     day.add_argument("--all-days", action="store_true", help="Write every day in the horizon.")
     day.add_argument("--reference-only", action="store_true", help="Write the shared reference tables and stop.")
     airports.add_argument(
@@ -175,25 +185,12 @@ def _day_index(args: argparse.Namespace, params: AirportParams) -> int | None:
     if args.reference_only or args.all_days:
         return None
     if args.date:
-        return _index_for_date(params, args.date)
+        return day_index_for_date(params, args.date)
     if args.day_index is None:
         return None
-    if args.day_index < 0 or args.day_index >= params.days:
-        raise ValueError(f"day-index {args.day_index} is outside 0..{params.days - 1}")
+    if args.day_index < 0 or args.day_index > ROLLING_DAY_INDEX_MAX:
+        raise ValueError(f"day-index {args.day_index} is outside 0..{ROLLING_DAY_INDEX_MAX}")
     return args.day_index
-
-
-def _index_for_date(params: AirportParams, text: str) -> int:
-    try:
-        day = datetime.strptime(text, "%Y-%m-%d").date()
-    except ValueError as exc:
-        raise ValueError(f"date must be YYYY-MM-DD, got {text!r}") from exc
-    start = parse_ts(params.start).date()
-    index = (day - start).days
-    if index < 0 or index >= params.days:
-        last = start + timedelta(days=params.days - 1)
-        raise ValueError(f"{text} is outside {start.isoformat()}..{last.isoformat()}")
-    return index
 
 
 def _part_bytes(args: argparse.Namespace) -> int:

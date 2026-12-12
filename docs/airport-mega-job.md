@@ -18,7 +18,7 @@ A **worker** is one computer Glue rents for the job. **G.1X** is the size used h
 
 **flight_date** is the UTC date on the flight's scheduled departure, `YYYY-MM-DD`. A passenger who checks in the evening before still belongs to that flight date. The output folders are `flight_date=YYYY-MM-DD/`.
 
-**Partition projection** is Athena inventing those folder names from the `flight_date` filter in your SQL. You do not register a partition by hand, and there is no crawler. A query with `WHERE flight_date = '2026-04-01'` reads that one day.
+**Partition projection** is Athena inventing those folder names from the `flight_date` filter in your SQL. You do not register a partition by hand, and there is no crawler. The projected range is `2026-04-01,NOW+1DAY`, so a day that landed this morning is queryable before any catalog edit. A query with `WHERE flight_date = '2026-04-01'` reads that one day.
 
 The raw landing and the raw tables are in [airport-landing.md](airport-landing.md) and [airport-mega-dataset.md](airport-mega-dataset.md).
 

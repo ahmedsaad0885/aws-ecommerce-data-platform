@@ -62,7 +62,7 @@ PARQUET_INPUT = "org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat"
 PARQUET_OUTPUT = "org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat"
 TIMESTAMP_FORMATS = "yyyy-MM-dd'T'HH:mm:ss'Z',yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
 PROJECTION_RANGE = "2020-01-01,NOW"
-AIRPORT_PROJECTION_RANGE = "2026-04-01,2026-05-30"
+AIRPORT_PROJECTION_RANGE = "2026-04-01,NOW+1DAY"
 AIRPORT_CUTOFF = "5368709120"
 AIRPORT_EVENTS = {
     "raw_airport_passenger_events": {
