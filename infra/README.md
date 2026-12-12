@@ -9,6 +9,7 @@ Terraform skeleton for the data platform. One root module, three environments. M
 | `analytics` | Glue database, external tables, Athena workgroup, saved queries. No IAM role |
 | `glue-jobs` | One Glue job that writes Parquet gold orders, plus the one role that job assumes |
 | `glue-airports` | One Glue job that writes Parquet airport gold tables, plus a separate role |
+| `airports-scheduler` | One Python shell job, one Step Functions state machine, and one EventBridge Scheduler schedule. Off in the committed dev file. The schedule is created DISABLED |
 | `relational` | PostgreSQL instance in the private subnets |
 | `nosql` | Product catalog table |
 | `streaming` | Event bus, order stream, Firehose delivery into `raw/` |
@@ -56,7 +57,7 @@ Analytics adds the Glue database, five external tables, the Athena workgroup, an
 
 The glue-jobs module uploads the script and a zip of the Python rules, creates one Glue 5.0 job (G.1X, 2 workers), and creates the one IAM role that job assumes. No crawler. The walkthrough is [docs/gold-orders-job.md](../docs/gold-orders-job.md). If that apply fails on IAM, stop and report the error. Do not widen the caller's permissions.
 
-Left off on purpose: VPC, NAT, RDS, DynamoDB, Kinesis, Firehose, EventBridge, Lambda, API Gateway, Bedrock, alarms, and any IAM identity besides that one Glue role.
+Left off on purpose: VPC, NAT, RDS, DynamoDB, Kinesis, Firehose, the streaming EventBridge bus, Lambda, API Gateway, Bedrock, alarms, and any IAM identity besides the Glue roles this file already applies. The daily airport scheduler is a separate module. `enable_airport_scheduler` is false here, so this file does not create it. Its walkthrough is [docs/airport-scheduler.md](../docs/airport-scheduler.md).
 
 The state bucket is not a Terraform resource. [scripts/dev_state_bucket.sh](../scripts/dev_state_bucket.sh) creates it in `eu-north-1` (`LocationConstraint` is required outside `us-east-1`) and sets the same public-access, encryption, versioning, and TLS defaults. Locking is the Terraform 1.10+ S3 lock file (`use_lockfile`). There is no DynamoDB lock table. This apply reuses that same state key. It does not create a second state.
 
@@ -70,6 +71,7 @@ Example tfvars still plan the full stack. Do not apply them for this account. Pa
 - Merge does not create resources.
 - Apply the catalog and the job with **Actions → Dev Glue gold orders → Run workflow**, on `main`, confirm `apply-dev-glue-job`. **Actions → Dev lake and analytics** with `apply-dev-analytics` applies the same state. Do not run both at once. Any other branch, or any other confirm value, does not apply. The old confirm string `apply-dev-lake` does not apply.
 - Start the job with **Actions → Dev Glue gold orders run**, on `main`, confirm `start-dev-gold-orders`. That workflow does not run Terraform.
+- The daily airport scheduler is **Actions → Dev airports scheduler**, on `main`, confirm `apply-dev-airports-scheduler`. Leave `schedule_enabled` false the first time. That creates the schedule as DISABLED. A pull request only plans it.
 
 The apply reuses the state bucket, plans, rejects a plan that would change the lake or add anything outside the allowed set, then applies that plan. Until you type the confirm string, AWS is unchanged. If the apply fails while creating the role, stop and report it.
 

@@ -19,6 +19,11 @@ enable_api              = false
 enable_llm              = false
 enable_observability    = false
 
+# Applied only by the Dev airports scheduler workflow, which passes
+# -var enable_airport_scheduler=true. Left false so other applies skip it.
+enable_airport_scheduler = false
+schedule_enabled         = false
+
 # Smallest per-query scan cap the Terraform AWS provider accepts (10 MiB).
 # This is the orders workgroup. The airport workgroup is separate.
 athena_bytes_scanned_cutoff_per_query = 10485760

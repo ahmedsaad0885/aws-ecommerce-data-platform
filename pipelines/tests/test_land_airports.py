@@ -23,6 +23,17 @@ def test_two_day_matrix_and_full_horizon():
     assert full[-1] == "2026-05-30"
 
 
+def test_one_later_day_is_allowed_and_a_span_past_the_horizon_is_not():
+    assert land.landing_dates("2026-06-01", "1") == ["2026-06-01"]
+    assert land.event_prefix("flight_events", "2026-06-01") == (
+        "raw/airports/flight_events/dt=2026-06-01/"
+    )
+    with pytest.raises(ValueError):
+        land.landing_dates("2026-06-01", "2")
+    with pytest.raises(ValueError):
+        land.landing_dates("2026-03-31", "1")
+
+
 def test_dates_outside_the_horizon_are_rejected():
     with pytest.raises(ValueError):
         land.landing_dates("2026-04-01", "0")

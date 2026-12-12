@@ -175,7 +175,7 @@ The database is the one that already exists, `ecom_737334244495_dev`. There is n
 
 The event files sit in folders named `dt=2026-04-01`. `dt` is not a column inside the JSON line. It is the folder.
 
-Projection means Athena already knows every folder from 1 April 2026 through 30 May 2026 (the 60 operating days). You do not run `MSCK REPAIR TABLE`, and you do not start a crawler, when a new day lands. A query that says `WHERE dt = '2026-04-01'` reads that folder and skips the other 59. A query that forgets `dt` plans all 60 days. That is the whole dataset, about 29 GB, and the workgroup below will cancel it.
+Projection means Athena already knows every folder from 1 April 2026 through tomorrow (`2026-04-01,NOW+1DAY`). You do not run `MSCK REPAIR TABLE`, and you do not start a crawler, when a new day lands. A query that says `WHERE dt = '2026-04-01'` reads that folder and skips the other days. A query that forgets `dt` plans every projected day. That can be the whole dataset, and the workgroup below will cancel a scan past 5 GiB.
 
 The projection type is date, formatted `yyyy-MM-dd`. The Glue partition column is a string, the same way `order_date` is a string on `gold_orders`. Hive stores the folder name as text.
 

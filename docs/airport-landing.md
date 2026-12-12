@@ -29,7 +29,7 @@ Two other boxes:
 | `start_date` | `2026-04-01` | The first operating day to upload. |
 | `days` | `2` | How many days to upload, from 1 to 60. This is not the generator's horizon. |
 
-The generator always builds the mega preset: seed 42, 60 days starting 2026-04-01, 20,000 flights a day. A 2-day run still uses that preset and writes only the two dates you asked for. The last day of the 60-day horizon is 2026-05-30. A start date plus a day count that would pass 2026-05-30 fails before any upload.
+The generator always builds the mega preset: seed 42, starting 2026-04-01, 20,000 flights a day. A 2-day run still uses that preset and writes only the two dates you asked for. A multi-day upload stays inside the original 60 days, through 2026-05-30. One date (`days` is 1) may be any operating day on or after 2026-04-01. The daily scheduler uses that single-day path. See [airport-scheduler.md](airport-scheduler.md).
 
 Three jobs run when the confirm is right:
 

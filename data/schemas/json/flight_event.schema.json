@@ -31,7 +31,7 @@
   ],
   "properties": {
     "schema_version": { "type": "integer", "const": 1 },
-    "event_id": { "type": "string", "pattern": "^fev_[0-9]{8}$" },
+    "event_id": { "type": "string", "pattern": "^fev_[0-9]{8,12}$" },
     "event_type": {
       "type": "string",
       "enum": [

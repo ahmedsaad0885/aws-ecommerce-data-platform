@@ -81,6 +81,23 @@ variable "enable_airport_glue_job" {
   }
 }
 
+variable "enable_airport_scheduler" {
+  description = "Create the airport daily generator, the Step Functions state machine, and the EventBridge Scheduler schedule. Defaults off. The dev file leaves it off. The scheduler workflow passes true for its own plan. The schedule itself stays DISABLED unless schedule_enabled is true."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.enable_airport_scheduler || (var.enable_data_lake && var.enable_analytics && var.enable_airport_glue_job)
+    error_message = "enable_airport_scheduler requires enable_data_lake, enable_analytics, and enable_airport_glue_job."
+  }
+}
+
+variable "schedule_enabled" {
+  description = "Set the airport daily schedule to ENABLED. Default false creates the schedule as DISABLED. Ignored when enable_airport_scheduler is false."
+  type        = bool
+  default     = false
+}
+
 variable "airport_glue_workers" {
   description = "G.1X workers for the airports Glue job, including the driver. 5 is the first 1-day test. Set this to 10 and apply again before the 60-day run. Minimum is 2."
   type        = number

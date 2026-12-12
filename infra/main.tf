@@ -2,6 +2,8 @@
 # still describe the full stack). The committed dev tfvars enables the data
 # lake, the analytics catalog, and the gold-orders Glue job. The dev plan
 # guard allows that one job role and rejects every other identity.
+# enable_airport_scheduler defaults off. The scheduler workflow turns it on
+# for its own plan. The daily schedule is created DISABLED.
 
 module "networking" {
   count  = var.enable_networking ? 1 : 0
@@ -49,6 +51,17 @@ module "glue_airports" {
   lake_bucket_name   = var.enable_data_lake ? module.data_lake[0].bucket_name : "lake-disabled"
   glue_database_name = var.enable_analytics ? module.analytics[0].database_name : "disabled"
   number_of_workers  = var.airport_glue_workers
+}
+
+module "airports_scheduler" {
+  count  = var.enable_airport_scheduler ? 1 : 0
+  source = "./modules/airports-scheduler"
+
+  name             = local.name
+  aws_region       = var.aws_region
+  lake_bucket_name = var.enable_data_lake ? module.data_lake[0].bucket_name : "lake-disabled"
+  gold_job_name    = var.enable_airport_glue_job ? module.glue_airports[0].job_name : "${local.name}-airports-mega-gold"
+  schedule_enabled = var.schedule_enabled
 }
 
 module "relational" {
