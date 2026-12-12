@@ -100,6 +100,20 @@ REQUIRED = [
     ".github/workflows/dev-airports-glue.yml",
     ".github/workflows/dev-airports-glue-run.yml",
     ".github/workflows/dev-airports.yml",
+    "pipelines/airports_map_export.py",
+    "pipelines/tests/test_airports_map_export.py",
+    "apps/airports-map/index.html",
+    "apps/airports-map/styles.css",
+    "apps/airports-map/app.js",
+    "infra/modules/airports-map/main.tf",
+    "infra/airports-map/main.tf",
+    "infra/airports-map/envs/dev/terraform.tfvars",
+    "infra/airports-map/envs/dev/backend.hcl",
+    ".github/workflows/dev-airports-map.yml",
+    ".github/workflows/dev-airports-map-export.yml",
+    "docs/airport-map.md",
+    "scripts/check_airports_map.py",
+    "scripts/check_airports_map_plan.py",
 ]
 
 SKIP_DIRS = {".git", ".terraform", ".venv", "venv", "__pycache__", ".build"}
@@ -910,6 +924,18 @@ def self_test_guards() -> list[str]:
         text=True,
         check=False,
     )
+    map_plan_check = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/check_airports_map_plan.py"), "--self-test"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if map_plan_check.returncode != 0:
+        errors.append(
+            map_plan_check.stdout.strip()
+            or map_plan_check.stderr.strip()
+            or "airports map plan self-test failed"
+        )
     if plan_check.returncode != 0:
         errors.append(plan_check.stdout.strip() or plan_check.stderr.strip() or "dev plan self-test failed")
 
@@ -973,6 +999,19 @@ def check_secrets() -> list[str]:
     return errors
 
 
+def _airports_map_check() -> list[str]:
+    checked = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/check_airports_map.py")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if checked.returncode == 0:
+        return []
+    text = checked.stdout.strip() or checked.stderr.strip() or "airports map check failed"
+    return [text]
+
+
 def main() -> int:
     errors = (
         check_required()
@@ -988,6 +1027,7 @@ def main() -> int:
         + check_airport_scheduler_workflows()
         + check_airport_workflow()
         + self_test_guards()
+        + _airports_map_check()
     )
     if errors:
         print("Repository check failed:")

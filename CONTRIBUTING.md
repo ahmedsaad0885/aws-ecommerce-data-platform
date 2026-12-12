@@ -28,6 +28,8 @@ The fmt/validate workflow has no AWS credentials and no `terraform apply` step. 
 
 The dev lake and analytics workflow, and the dev Glue gold-orders workflow, may read the existing access-key secrets. They plan on a pull request. They apply only when someone runs them from `main` and types `apply-dev-analytics` or `apply-dev-glue-job`. They must not assume a role and must not request `id-token`. The only IAM role either apply may create is the one gold-orders Glue role. They must not apply the VPC, database, stream, API, or Bedrock. A separate workflow starts the job only from `main` with `start-dev-gold-orders`. It does not apply Terraform. Details: [infra/README.md](infra/README.md), [docs/analytics.md](docs/analytics.md), and [docs/gold-orders-job.md](docs/gold-orders-job.md).
 
+The flight map workflows are separate again. **Dev airports map** plans on a pull request and applies only from `main` with confirm `apply-dev-airports-map`. **Dev airports map export** starts the export job only from `main` with confirm `export-dev-airports-map`. They use a different state key from the lake, they use the same access-key secrets, and they do not assume a role. Details: [docs/airport-map.md](docs/airport-map.md).
+
 The raw landing workflow may use the same access-key secrets, and only on the manual upload. A pull request does not configure credentials. The upload runs only from `main` when the confirm string is `land-dev-raw`. It puts three gzip objects under `raw/` and must not delete objects, must not write `gold/` or `athena-results/`, and must not touch the state bucket. It does not run Terraform and it does not change IAM. Details: [docs/landing-data.md](docs/landing-data.md).
 
 ## Contracts

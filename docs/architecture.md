@@ -157,4 +157,6 @@ If this skeleton were applied later, the relational instance is the main idle bi
 
 ## Intentionally absent
 
-NAT gateways, interface VPC endpoints, MSK, Glue crawlers, extra Glue jobs, Lake Formation admin, QuickSight or any other BI product, API authentication, WAF, budgets, customer-managed KMS keys, and an automatic `terraform apply` on push or merge. The dev S3 lake is applied. The catalog, the Athena workgroup, and the one gold-orders job are manual applies.
+NAT gateways, interface VPC endpoints, MSK, Glue crawlers, extra Glue jobs in the shared root, Lake Formation admin, QuickSight or any other BI product, API authentication, WAF, budgets, customer-managed KMS keys, and an automatic `terraform apply` on push or merge. The dev S3 lake is applied. The catalog, the Athena workgroup, and the one gold-orders job are manual applies.
+
+The airport flight map is not part of this root. It has its own state key, its own bucket, and its own Glue job. See [airport-map.md](airport-map.md).

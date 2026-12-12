@@ -12,6 +12,8 @@ fmt:
 validate:
 	terraform -chdir=$(TF_DIR) init -backend=false -input=false
 	terraform -chdir=$(TF_DIR) validate
+	terraform -chdir=$(TF_DIR)/airports-map init -backend=false -input=false
+	terraform -chdir=$(TF_DIR)/airports-map validate
 
 check: fmt validate
 	python3 scripts/check_repo.py

@@ -35,6 +35,8 @@ jobs:
         run: |
           terraform -chdir=infra init -backend=false -input=false
           terraform -chdir=infra validate
+          terraform -chdir=infra/airports-map init -backend=false -input=false
+          terraform -chdir=infra/airports-map validate
 
       - name: Structure, JSON, links, secret scan
         run: python3 scripts/check_repo.py

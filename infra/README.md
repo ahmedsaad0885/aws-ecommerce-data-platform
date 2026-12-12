@@ -9,6 +9,7 @@ Terraform skeleton for the data platform. One root module, three environments. M
 | `analytics` | Glue database, external tables, Athena workgroup, saved queries. No IAM role |
 | `glue-jobs` | One Glue job that writes Parquet gold orders, plus the one role that job assumes |
 | `glue-airports` | One Glue job that writes Parquet airport gold tables, plus a separate role |
+| `airports-map` | Private map bucket, CloudFront with origin access control, and the JSON export job. Wired from `infra/airports-map`, not from this root |
 | `airports-scheduler` | One Python shell job, one Step Functions state machine, and one EventBridge Scheduler schedule. Off in the committed dev file. The schedule is created DISABLED |
 | `relational` | PostgreSQL instance in the private subnets |
 | `nosql` | Product catalog table |
@@ -59,7 +60,13 @@ The glue-jobs module uploads the script and a zip of the Python rules, creates o
 
 Left off on purpose: VPC, NAT, RDS, DynamoDB, Kinesis, Firehose, the streaming EventBridge bus, Lambda, API Gateway, Bedrock, alarms, and any IAM identity besides the Glue roles this file already applies. The daily airport scheduler is a separate module. `enable_airport_scheduler` is false here, so this file does not create it. Its walkthrough is [docs/airport-scheduler.md](../docs/airport-scheduler.md).
 
-The state bucket is not a Terraform resource. [scripts/dev_state_bucket.sh](../scripts/dev_state_bucket.sh) creates it in `eu-north-1` (`LocationConstraint` is required outside `us-east-1`) and sets the same public-access, encryption, versioning, and TLS defaults. Locking is the Terraform 1.10+ S3 lock file (`use_lockfile`). There is no DynamoDB lock table. This apply reuses that same state key. It does not create a second state.
+## Flight map
+
+The animated map is a second Terraform root, [airports-map](airports-map/main.tf), with state key `ecommerce-data-platform/dev/airports-map.tfstate` in the same state bucket. It does not appear in a plan of this root. The bucket `ecom-737334244495-dev-airports-map` blocks public access. CloudFront reads it with origin access control. The walkthrough is [docs/airport-map.md](../docs/airport-map.md).
+
+Apply is **Actions → Dev airports map** on `main` with confirm `apply-dev-airports-map`. The export is **Actions → Dev airports map export** with confirm `export-dev-airports-map`. Neither run is implied by a merge. If the apply fails on IAM, stop and report the error. Do not widen permissions and do not turn off Block Public Access.
+
+The state bucket is not a Terraform resource. [scripts/dev_state_bucket.sh](../scripts/dev_state_bucket.sh) creates it in `eu-north-1` (`LocationConstraint` is required outside `us-east-1`) and sets the same public-access, encryption, versioning, and TLS defaults. Locking is the Terraform 1.10+ S3 lock file (`use_lockfile`). There is no DynamoDB lock table. The lake, the catalog, and the gold-job applies reuse `ecommerce-data-platform/dev/terraform.tfstate`. They do not create a second bucket. The flight map uses a different key in that same bucket.
 
 Example tfvars still plan the full stack. Do not apply them for this account. Pass `-var-file` rather than copying an example to `terraform.tfvars`, so the environment stays on the command line. There is no `apply` target in the Makefile.
 
