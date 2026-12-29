@@ -207,7 +207,7 @@ DEV_TFVARS = {
     "enable_glue_jobs": "true",
     "enable_airport_glue_job": "true",
     "airport_glue_workers": "5",
-    "enable_airport_scheduler": "false",
+    "enable_airport_scheduler": "true",
     "schedule_enabled": "false",
     "athena_bytes_scanned_cutoff_per_query": "10485760",
     "airport_bytes_scanned_cutoff_per_query": "5368709120",
@@ -789,6 +789,14 @@ def check_airport_scheduler_workflows() -> list[str]:
         errors.append("airports-scheduler module must declare exactly one state machine")
     if module.count('resource "aws_scheduler_schedule"') != 1:
         errors.append("airports-scheduler module must declare exactly one schedule")
+    if "schedule-group/default" not in module or "local.schedule_group_arn" not in module:
+        errors.append("scheduler trust must use the default schedule-group ARN")
+    if "schedule/default/" in module:
+        errors.append("scheduler trust must not use a per-schedule ARN")
+    if 'identifiers = ["scheduler.amazonaws.com"]' not in module:
+        errors.append("scheduler trust must name scheduler.amazonaws.com")
+    if 'actions   = ["states:StartExecution"]' not in module:
+        errors.append("scheduler role must allow only states:StartExecution")
     writing = _statement_block(module, "WriteOneDay")
     if "s3:PutObject" not in writing or "s3:DeleteObject" not in writing:
         errors.append("WriteOneDay must put and delete")

@@ -80,6 +80,8 @@ Three roles. Each trust policy allows one service, and only from this account, a
 
 The generator cannot write gold. The state machine cannot read the lake. The schedule cannot start any other state machine. There is no OIDC provider and no crawler.
 
+The scheduler role trusts `scheduler.amazonaws.com` for this account and for the `default` schedule group (`arn:aws:scheduler:eu-north-1:737334244495:schedule-group/default`). `CreateSchedule` checks that trust before the schedule exists, so the source ARN is the group, not the schedule name. The role can still start only `ecom-737334244495-dev-airports-daily-pipeline`.
+
 GitHub Actions uses the existing IAM user secrets `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, with `force-skip-oidc: true`.
 
 ## What you pay attention to before a run
@@ -92,7 +94,7 @@ Do not run this apply at the same time as another dev apply. They share one stat
 
 ## Apply it, still paused
 
-The committed dev tfvars leave `enable_airport_scheduler` false. The workflow below passes `true` for its own plan. Other workflows do not, so they do not create this module.
+The first apply left this module in state, so the committed dev tfvars keep `enable_airport_scheduler` true. Other applies then leave those resources in place. `schedule_enabled` stays false, so the schedule stays DISABLED.
 
 1. Merge the pull request. Merging does not apply.
 2. On the `main` branch, open **Actions → Dev airports scheduler → Run workflow**.
