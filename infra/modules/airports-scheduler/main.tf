@@ -44,9 +44,11 @@ locals {
   generate_job_arn    = "arn:aws:glue:${var.aws_region}:${local.account_id}:job/${local.generate_job_name}"
   gold_job_arn        = "arn:aws:glue:${var.aws_region}:${local.account_id}:job/${var.gold_job_name}"
   state_machine_arn   = "arn:aws:states:${var.aws_region}:${local.account_id}:stateMachine:${local.state_machine_name}"
-  schedule_arn        = "arn:aws:scheduler:${var.aws_region}:${local.account_id}:schedule/default/${local.schedule_name}"
-  log_group_name      = "/aws/vendedlogs/states/${local.state_machine_name}"
-  log_group_arn       = "arn:aws:logs:${var.aws_region}:${local.account_id}:log-group:${local.log_group_name}"
+  # CreateSchedule validates the trust policy before the schedule exists, so
+  # aws:SourceArn is the schedule group, not one schedule name.
+  schedule_group_arn = "arn:aws:scheduler:${var.aws_region}:${local.account_id}:schedule-group/default"
+  log_group_name     = "/aws/vendedlogs/states/${local.state_machine_name}"
+  log_group_arn      = "arn:aws:logs:${var.aws_region}:${local.account_id}:log-group:${local.log_group_name}"
   glue_log_groups = [
     "arn:aws:logs:${var.aws_region}:${local.account_id}:log-group:/aws-glue/python-jobs/output",
     "arn:aws:logs:${var.aws_region}:${local.account_id}:log-group:/aws-glue/python-jobs/error",
@@ -405,7 +407,7 @@ data "aws_iam_policy_document" "scheduler_trust" {
     condition {
       test     = "ArnEquals"
       variable = "aws:SourceArn"
-      values   = [local.schedule_arn]
+      values   = [local.schedule_group_arn]
     }
   }
 }

@@ -230,3 +230,17 @@ def test_state_machine_sends_one_resolved_date_to_both_jobs():
     assert "schedule_enabled" in module
     assert 'var.schedule_enabled ? "ENABLED" : "DISABLED"' in module
     assert "cron(0 2 * * ? *)" not in module
+    trust_start = module.index('data "aws_iam_policy_document" "scheduler_trust"')
+    trust = module[trust_start : module.index('data "aws_iam_policy_document" "scheduler"', trust_start)]
+    assert "scheduler.amazonaws.com" in trust
+    assert 'variable = "aws:SourceAccount"' in trust
+    assert "local.account_id" in trust
+    assert "local.schedule_group_arn" in trust
+    assert "schedule-group/default" in module
+    assert "schedule/default/" not in trust
+    assert "schedule/default/" not in module
+    policy_start = module.index('data "aws_iam_policy_document" "scheduler"')
+    policy = module[policy_start : module.index('resource "aws_iam_role" "scheduler"', policy_start)]
+    assert 'actions   = ["states:StartExecution"]' in policy
+    assert "local.state_machine_arn" in policy
+    assert "states:*" not in policy

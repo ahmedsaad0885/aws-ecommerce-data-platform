@@ -791,6 +791,19 @@ def self_test() -> list[str]:
     }
     if violations(library_update, require_airports_scheduler=True, raw=bucket):
         errors.append("airport scheduler apply rejected an in-place gold library update")
+    role_trust_update = {
+        "resource_changes": list(scheduler_plan["resource_changes"])
+        + [
+            _change(
+                f"{SCHEDULER_PREFIX}aws_iam_role.scheduler",
+                "managed",
+                "aws_iam_role",
+                ["update"],
+            )
+        ]
+    }
+    if violations(role_trust_update, require_airports_scheduler=True, raw=bucket):
+        errors.append("airport scheduler apply rejected an in-place scheduler role trust update")
     if not violations(
         {
             "resource_changes": list(scheduler_plan["resource_changes"])
