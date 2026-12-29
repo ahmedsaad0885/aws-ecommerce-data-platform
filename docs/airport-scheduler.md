@@ -16,6 +16,8 @@ The raw files and the gold job are already described in [airport-landing.md](air
 
 The **generator** is `ecom-737334244495-dev-airports-generate-day`. It is a **Python shell** job: Glue version 3.0, Python 3.9, `pythonshell`, **1.0 DPU**. A DPU here is one small computer with 16 GB of memory. One mega day is about 480 MB of NDJSON. That fits on this computer. It is not the Spark job. Spark is the gold job.
 
+Python shell does not put a `.zip` from `--extra-py-files` on the import path. On Python 3.9 that argument accepts a `.whl`, not a `.zip`. The generator therefore downloads `glue-scripts/airports_generate_day_lib.zip`, which its role can already read, and imports `pipelines` from that zip. The library uses the standard library. `boto3` is already on the Python shell runtime.
+
 The **gold job** is the one that already exists, `ecom-737334244495-dev-airports-mega-gold`. It is Glue 5.0 Spark, worker type **G.1X**, **5 workers**. The state machine asks for those 5 workers on every run, with `--days 1` and `--skew_mode aqe`. One G.1X worker is one DPU. The price recorded for that Spark job in `eu-north-1` is on the gold job page.
 
 **AWS Step Functions** is a state machine. You draw the steps in JSON (Amazon States Language). This one is a **Standard** state machine, which can wait for a Glue job that runs for many minutes. An Express state machine would stop at five minutes, which is too short for the gold job. The name is `ecom-737334244495-dev-airports-daily-pipeline`.
