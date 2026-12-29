@@ -94,7 +94,7 @@ Do not run this apply at the same time as another dev apply. They share one stat
 
 ## Apply it, still paused
 
-The committed dev tfvars leave `enable_airport_scheduler` false. The workflow below passes `true` for its own plan. Other workflows do not, so they do not create this module.
+The first apply left this module in state, so the committed dev tfvars keep `enable_airport_scheduler` true. Other applies then leave those resources in place. `schedule_enabled` stays false, so the schedule stays DISABLED.
 
 1. Merge the pull request. Merging does not apply.
 2. On the `main` branch, open **Actions → Dev airports scheduler → Run workflow**.

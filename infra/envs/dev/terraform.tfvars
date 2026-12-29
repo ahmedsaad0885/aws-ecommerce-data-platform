@@ -19,9 +19,9 @@ enable_api              = false
 enable_llm              = false
 enable_observability    = false
 
-# Applied only by the Dev airports scheduler workflow, which passes
-# -var enable_airport_scheduler=true. Left false so other applies skip it.
-enable_airport_scheduler = false
+# The partial apply left this module in state. Keep it on so other applies
+# do not destroy those resources. The schedule itself stays DISABLED.
+enable_airport_scheduler = true
 schedule_enabled         = false
 
 # Smallest per-query scan cap the Terraform AWS provider accepts (10 MiB).

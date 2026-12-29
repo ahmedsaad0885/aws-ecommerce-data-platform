@@ -207,7 +207,7 @@ DEV_TFVARS = {
     "enable_glue_jobs": "true",
     "enable_airport_glue_job": "true",
     "airport_glue_workers": "5",
-    "enable_airport_scheduler": "false",
+    "enable_airport_scheduler": "true",
     "schedule_enabled": "false",
     "athena_bytes_scanned_cutoff_per_query": "10485760",
     "airport_bytes_scanned_cutoff_per_query": "5368709120",
