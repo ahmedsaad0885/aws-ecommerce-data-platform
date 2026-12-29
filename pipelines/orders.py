@@ -250,7 +250,9 @@ def write_gold(path: Path, rows: list[GoldRow]) -> None:
         json.dumps(row, separators=(",", ":"), ensure_ascii=True) for row in rows
     ]
     body = "".join(f"{line}\n" for line in lines)
-    path.write_text(body, encoding="utf-8", newline="\n")
+    # Path.write_text(newline=) is 3.10+. Glue Python shell 3.9 needs open().
+    with path.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(body)
 
 
 def read_gold(path: Path) -> list[dict]:

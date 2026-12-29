@@ -1677,7 +1677,9 @@ def write_partitioned_airports(
         airport_total=len(airports),
     )
     text = json.dumps(manifest, indent=2, ensure_ascii=True) + "\n"
-    (directory / "manifest.json").write_text(text, encoding="utf-8", newline="\n")
+    # Path.write_text(newline=) is 3.10+. Glue Python shell 3.9 needs open().
+    with (directory / "manifest.json").open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
     return manifest
 
 
