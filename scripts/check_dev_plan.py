@@ -154,6 +154,9 @@ AIRPORT_GLUE_ARTIFACTS = {
     f"{AIRPORT_GLUE_PREFIX}aws_s3_object.script",
     f"{AIRPORT_GLUE_PREFIX}aws_s3_object.library",
 }
+# orders.py is packaged into the gold-orders library as well as the generator
+# library. A Python 3.9 writer fix updates that object in place. The role stays put.
+GOLD_ORDERS_LIBRARY = f"{GLUE_PREFIX}aws_s3_object.library"
 SCHEDULER_PREFIX = "module.airports_scheduler[0]."
 SCHEDULER_MANAGED = {
     f"{SCHEDULER_PREFIX}aws_iam_role.generate": "aws_iam_role",
@@ -321,6 +324,10 @@ def _airport_violations(changes: list) -> list[str]:
             if actions not in _AIRPORT_GLUE_ACTIONS:
                 found.append(f"{address} actions {actions} are outside the airport apply")
             continue
+        if address == GOLD_ORDERS_LIBRARY:
+            if actions not in _EVENT_UPDATE_ACTIONS:
+                found.append(f"{address} actions {actions} are outside the airport apply")
+            continue
         if address == LAKE_LIFECYCLE:
             if actions not in (["update"], ["no-op"]):
                 found.append(f"{address} actions {actions} are outside the airport apply")
@@ -360,6 +367,10 @@ def _airport_glue_violations(changes: list) -> list[str]:
             if actions not in _AIRPORT_GLUE_ACTIONS:
                 found.append(f"{address} actions {actions} are outside the airport Glue apply")
             continue
+        if address == GOLD_ORDERS_LIBRARY:
+            if actions not in _EVENT_UPDATE_ACTIONS:
+                found.append(f"{address} actions {actions} are outside the airport Glue apply")
+            continue
         if actions not in _UNCHANGED_ACTIONS:
             found.append(f"{address} actions {actions} are outside the airport Glue apply")
     for address in sorted(set(AIRPORT_GLUE_MANAGED) | set(GOLD_AIRPORT_ADDRESSES)):
@@ -391,6 +402,10 @@ def _airport_scheduler_violations(changes: list) -> list[str]:
                 found.append(f"{address} actions {actions} are outside the airport scheduler apply")
             continue
         if address in AIRPORT_GLUE_ARTIFACTS:
+            if actions not in _EVENT_UPDATE_ACTIONS:
+                found.append(f"{address} actions {actions} are outside the airport scheduler apply")
+            continue
+        if address == GOLD_ORDERS_LIBRARY:
             if actions not in _EVENT_UPDATE_ACTIONS:
                 found.append(f"{address} actions {actions} are outside the airport scheduler apply")
             continue
@@ -695,6 +710,12 @@ def self_test() -> list[str]:
         {"resource_changes": []}, require_airports=True, raw=bucket
     )):
         errors.append("require-airports did not notice a missing passenger table")
+    airport_orders_library = {
+        "resource_changes": list(airport_plan["resource_changes"])
+        + [_change(GOLD_ORDERS_LIBRARY, "managed", "aws_s3_object", ["update"])]
+    }
+    if violations(airport_orders_library, require_airports=True, raw=bucket):
+        errors.append("airport apply rejected an in-place gold-orders library update")
 
     glue_plan = {
         "resource_changes": [
@@ -719,6 +740,12 @@ def self_test() -> list[str]:
             "airport glue plan was rejected: "
             + "; ".join(violations(glue_plan, require_airports_glue=True, raw=bucket))
         )
+    glue_orders_library = {
+        "resource_changes": list(glue_plan["resource_changes"])
+        + [_change(GOLD_ORDERS_LIBRARY, "managed", "aws_s3_object", ["update"])]
+    }
+    if violations(glue_orders_library, require_airports_glue=True, raw=bucket):
+        errors.append("airport Glue apply rejected an in-place gold-orders library update")
     if not violations(
         {
             "resource_changes": [
@@ -799,6 +826,35 @@ def self_test() -> list[str]:
     }
     if violations(library_update, require_airports_scheduler=True, raw=bucket):
         errors.append("airport scheduler apply rejected an in-place gold library update")
+    orders_library_update = {
+        "resource_changes": list(scheduler_plan["resource_changes"])
+        + [
+            _change(
+                GOLD_ORDERS_LIBRARY,
+                "managed",
+                "aws_s3_object",
+                ["update"],
+            )
+        ]
+    }
+    if violations(orders_library_update, require_airports_scheduler=True, raw=bucket):
+        errors.append("airport scheduler apply rejected an in-place gold-orders library update")
+    if not violations(
+        {
+            "resource_changes": list(scheduler_plan["resource_changes"])
+            + [
+                _change(
+                    f"{GLUE_PREFIX}aws_iam_role.job",
+                    "managed",
+                    "aws_iam_role",
+                    ["update"],
+                )
+            ]
+        },
+        require_airports_scheduler=True,
+        raw=bucket,
+    ):
+        errors.append("airport scheduler apply allowed a gold-orders role update")
     role_trust_update = {
         "resource_changes": list(scheduler_plan["resource_changes"])
         + [
