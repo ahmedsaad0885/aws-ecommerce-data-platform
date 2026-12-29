@@ -18,15 +18,11 @@ import tempfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from pipelines.datasets.airports import (
-    airport_params,
-    day_index_for_date,
-    write_partitioned_airports,
-)
-
 BUCKET = "ecom-737334244495-dev-lake"
 ACCOUNT = "737334244495"
 REGION = "eu-north-1"
+LIBRARY_KEY = "glue-scripts/airports_generate_day_lib.zip"
+_LIBRARY_FILE: str | None = None
 SEED = 42
 EVENT_STREAMS = (
     "passenger_events",
@@ -36,6 +32,63 @@ EVENT_STREAMS = (
 )
 PART_RE = re.compile(r"^part-\d{5}\.ndjson$")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def add_library_zip(path: str) -> None:
+    """Put the packaged library zip on ``sys.path`` so ``pipelines`` can be imported."""
+    if path not in sys.path:
+        sys.path.insert(0, path)
+
+
+def _s3_client():
+    import boto3
+    from botocore.config import Config
+
+    return boto3.client(
+        "s3",
+        region_name=REGION,
+        config=Config(retries={"mode": "adaptive", "total_max_attempts": 5}),
+    )
+
+
+def ensure_library(client=None) -> None:
+    """Make ``pipelines`` importable.
+
+    A Glue Spark job adds a ``.zip`` from ``--extra-py-files`` to the path.
+    A Python shell job does not. Python 3.9 shell jobs accept ``.whl`` or
+    ``.egg`` there, and ``.egg`` is rejected on 3.9. This job keeps the zip
+    the role is already allowed to read, downloads that object, and imports
+    from the zip. Local runs already have the repository on the path, so
+    they do not download anything.
+    """
+    global _LIBRARY_FILE
+    try:
+        import pipelines  # noqa: F401
+        return
+    except ModuleNotFoundError as exc:
+        if exc.name != "pipelines":
+            raise
+    if client is None:
+        client = _s3_client()
+    handle = tempfile.NamedTemporaryFile(prefix="airports-lib-", suffix=".zip", delete=False)
+    handle.close()
+    client.download_file(
+        BUCKET,
+        LIBRARY_KEY,
+        handle.name,
+        ExtraArgs={"ExpectedBucketOwner": ACCOUNT},
+    )
+    _LIBRARY_FILE = handle.name
+    add_library_zip(handle.name)
+
+
+ensure_library()
+
+from pipelines.datasets.airports import (  # noqa: E402
+    airport_params,
+    day_index_for_date,
+    write_partitioned_airports,
+)
 
 
 def resolve_operating_date(raw: str | None, *, today: date | None = None) -> str:
@@ -221,17 +274,6 @@ def generate_and_upload(client, day: str) -> dict:
         "counts": manifest["counts"],
         "parts": uploaded,
     }
-
-
-def _s3_client():
-    import boto3
-    from botocore.config import Config
-
-    return boto3.client(
-        "s3",
-        region_name=REGION,
-        config=Config(retries={"mode": "adaptive", "total_max_attempts": 5}),
-    )
 
 
 def main(argv: list[str] | None = None) -> int:

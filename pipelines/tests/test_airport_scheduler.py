@@ -2,6 +2,11 @@
 
 import importlib.util
 import json
+import os
+import re
+import subprocess
+import sys
+import zipfile
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -178,6 +183,65 @@ def test_a_date_inside_the_horizon_matches_its_day_index_and_a_later_date_is_sta
     assert "2026-04-05T" not in weather
     with pytest.raises(ValueError):
         day_index_for_date(params, "2026-03-31")
+
+
+def _library_members() -> list[str]:
+    """The same files Terraform packs into the generator library zip."""
+    module = (ROOT / "infra" / "modules" / "airports-scheduler" / "main.tf").read_text(encoding="utf-8")
+    block = module.split('data "archive_file" "library"', 1)[1].split('data "aws_iam_policy_document"', 1)[0]
+    names = re.findall(r'filename = "([^"]+)"', block)
+    assert "pipelines/__init__.py" in names
+    assert "pipelines/datasets/airports.py" in names
+    return names
+
+
+def _write_library_zip(path: Path) -> None:
+    with zipfile.ZipFile(path, "w") as archive:
+        for name in _library_members():
+            archive.write(ROOT / name, name)
+
+
+def test_packaged_library_imports_the_generator_in_a_clean_interpreter(tmp_path):
+    library = tmp_path / "airports_generate_day_lib.zip"
+    _write_library_zip(library)
+    script = ROOT / "pipelines" / "glue_airports_generate_day.py"
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    missing = subprocess.run(
+        [sys.executable, "-I", "-c", "import pipelines"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert missing.returncode != 0
+    assert "pipelines" in missing.stderr
+    loaded = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            "\n".join(
+                [
+                    "import importlib.util, sys",
+                    "sys.path.insert(0, sys.argv[1])",
+                    "spec = importlib.util.spec_from_file_location('generator', sys.argv[2])",
+                    "module = importlib.util.module_from_spec(spec)",
+                    "spec.loader.exec_module(module)",
+                    "assert module.resolve_operating_date('2026-04-01') == '2026-04-01'",
+                    "assert module.LIBRARY_KEY == 'glue-scripts/airports_generate_day_lib.zip'",
+                ]
+            ),
+            str(library),
+            str(script),
+        ],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert loaded.returncode == 0, loaded.stderr
 
 
 def test_state_machine_sends_one_resolved_date_to_both_jobs():
