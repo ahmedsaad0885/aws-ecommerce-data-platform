@@ -40,3 +40,45 @@ jobs:
 
       - name: Assert the gold file
         run: python3 -m pipelines.orders check --output pipelines/out/gold_orders.ndjson
+
+  glue-python39:
+    name: glue python 3.9
+    # ubuntu-latest is 26.04, and setup-python has no 3.9 build for that image.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+
+      - name: Install the minimum-version checker
+        run: python3 -m pip install vermin pytest
+
+      - name: Require Python 3.9 on the Glue Python shell library
+        run: |
+          vermin --no-tips --violations --target=3.9- \
+            pipelines/__init__.py \
+            pipelines/orders.py \
+            pipelines/datasets/__init__.py \
+            pipelines/datasets/airports.py \
+            pipelines/datasets/common.py \
+            pipelines/datasets/fuel.py \
+            pipelines/datasets/reference.py \
+            pipelines/glue_airports_generate_day.py
+
+      - name: Import the packaged library and write one small day
+        run: |
+          python3 -m pytest pipelines/tests/test_airport_scheduler.py pipelines/tests/test_airport_mega.py -q
+          python3 - <<'PY'
+          from dataclasses import replace
+          from pathlib import Path
+          import tempfile
+          from pipelines.datasets.airports import airport_params, write_partitioned_airports
+          params = replace(airport_params("mega", 42), days=1, flights_per_day=8, pax_per_flight=2)
+          with tempfile.TemporaryDirectory() as tmp:
+              write_partitioned_airports(params, Path(tmp), day_index=0, skip_reference=True, part_bytes=8192)
+              manifest = Path(tmp) / "manifest.json"
+              assert manifest.is_file() and manifest.read_text(encoding="utf-8").endswith("\n")
+          print("python", __import__("sys").version)
+          PY

@@ -50,7 +50,9 @@ def write_ndjson(path: Path, records: list[dict]) -> None:
     """Write records as UTF-8 NDJSON with a trailing newline on every row."""
     path.parent.mkdir(parents=True, exist_ok=True)
     body = "".join(f"{dumps_record(record)}\n" for record in records)
-    path.write_text(body, encoding="utf-8", newline="\n")
+    # Path.write_text(newline=) is 3.10+. Glue Python shell 3.9 needs open().
+    with path.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(body)
 
 
 def read_ndjson(path: Path) -> list[dict]:
@@ -71,7 +73,8 @@ def write_dataset(directory: Path, streams: dict[str, list[dict]], manifest: dic
     for name, records in streams.items():
         write_ndjson(directory / f"{name}.ndjson", records)
     text = json.dumps(manifest, indent=2, ensure_ascii=True) + "\n"
-    (directory / "manifest.json").write_text(text, encoding="utf-8", newline="\n")
+    with (directory / "manifest.json").open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
 
 
 def repo_path(*parts: str) -> Path:
